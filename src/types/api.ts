@@ -1,0 +1,200 @@
+export interface AuthUser {
+  userId: number;
+  email: string;
+  fullName: string;
+  roleId: number;
+  roleName: 'SuperAdmin' | 'Admin' | 'Employee';
+  officeId: number;
+  officeCode: string;
+  officeName: string;
+}
+
+export interface PageTreeNode {
+  pageId: number;
+  parentPageId: number | null;
+  pageKey: string;
+  pageTitle: string;
+  routePath: string | null;
+  iconName: string | null;
+  displayOrder: number;
+  isMenuVisible: boolean;
+  canView: boolean;
+  canCreate: boolean;
+  canEdit: boolean;
+  canDelete: boolean;
+  canExport: boolean;
+  treeLevel: number;
+  children: PageTreeNode[];
+}
+
+export interface LoginResponse {
+  accessToken: string;
+  expiresAtUtc: string;
+  user: AuthUser;
+  authorizedPages: PageTreeNode[];
+}
+
+export interface PagedResult<T> {
+  items: T[];
+  totalCount: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+}
+
+export interface Office {
+  officeId: number;
+  officeCode: string;
+  officeName: string;
+  city: string;
+  country: string;
+  address: string;
+  phone: string | null;
+  email: string | null;
+  timeZone: string;
+  currencyCode: string;
+  isHeadOffice: boolean;
+  isActive: boolean;
+  createdAt: string;
+}
+
+export interface Department {
+  departmentId: number;
+  officeId: number;
+  officeName: string;
+  departmentCode: string;
+  departmentName: string;
+  description: string | null;
+  isActive: boolean;
+}
+
+export interface Designation {
+  designationId: number;
+  officeId: number;
+  officeName: string;
+  designationCode: string;
+  designationName: string;
+  levelRank: number;
+  isActive: boolean;
+}
+
+export interface EmployeeListItem {
+  employeeId: number;
+  officeId: number;
+  officeName: string;
+  employeeCode: string;
+  fullName: string;
+  maskedCnic: string;
+  officialEmail: string;
+  phoneNumber: string;
+  departmentName: string;
+  designationName: string;
+  employmentType: string;
+  employmentStatus: string;
+  joiningDate: string;
+  grossSalary: number;
+}
+
+export interface EmployeeDetail {
+  employeeId: number;
+  officeId: number;
+  officeName: string;
+  employeeCode: string;
+  fullName: string;
+  fatherOrSpouseName: string;
+  cnic: string;
+  dateOfBirth: string;
+  gender: string;
+  maritalStatus: string;
+  bloodGroup: string | null;
+  profilePhotoUrl: string | null;
+  personalEmail: string | null;
+  officialEmail: string;
+  phoneNumber: string;
+  emergencyContactName: string;
+  emergencyContactPhone: string;
+  currentAddress: string;
+  permanentAddress: string;
+  city: string;
+  country: string;
+  departmentId: number;
+  departmentName: string;
+  designationId: number;
+  designationName: string;
+  reportingManagerId: number | null;
+  reportingManagerName: string | null;
+  employmentType: string;
+  joiningDate: string;
+  probationEndDate: string | null;
+  employmentStatus: string;
+  bankName: string;
+  bankBranchCode: string | null;
+  bankAccountTitle: string;
+  bankAccountNumber: string;
+  basicSalary: number;
+  allowances: number;
+  grossSalary: number;
+  taxStatus: string;
+  ntn: string | null;
+  userId: number | null;
+  isSensitiveDataMasked: boolean;
+  createdAt: string;
+}
+
+export interface PageDto {
+  pageId: number;
+  parentPageId: number | null;
+  pageKey: string;
+  pageTitle: string;
+  routePath: string | null;
+  iconName: string | null;
+  displayOrder: number;
+  isActive: boolean;
+  isMenuVisible: boolean;
+}
+
+export interface RoleDto {
+  roleId: number;
+  roleName: string;
+  description: string;
+}
+
+export interface RolePagePermission {
+  pageId: number;
+  parentPageId: number | null;
+  pageKey: string;
+  pageTitle: string;
+  treeLevel: number;
+  canView: boolean;
+  canCreate: boolean;
+  canEdit: boolean;
+  canDelete: boolean;
+  canExport: boolean;
+}
+
+export interface UserDto {
+  userId: number;
+  officeId: number;
+  officeName: string;
+  roleId: number;
+  roleName: string;
+  email: string;
+  fullName: string;
+  isActive: boolean;
+  lastLoginAt: string | null;
+  createdAt: string;
+}
+
+export interface AuditLog {
+  auditLogId: number;
+  officeId: number | null;
+  userId: number | null;
+  userEmail: string | null;
+  action: string;
+  entityName: string;
+  entityId: string | null;
+  oldValues: string | null;
+  newValues: string | null;
+  ipAddress: string | null;
+  timestampUtc: string;
+}

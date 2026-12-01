@@ -1,0 +1,449 @@
+import { useEffect, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { z } from 'zod';
+import { ArrowLeft, Upload, User } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
+import { api, getErrorMessage } from '../lib/api';
+import type { Department, Designation, EmployeeDetail } from '../types/api';
+
+const employeeSchema = z.object({
+  officeId: z.coerce.number().optional(),
+  employeeCode: z.string().min(2, 'Required').max(32),
+  fullName: z.string().min(2, 'Required').max(150),
+  fatherOrSpouseName: z.string().min(2, 'Required').max(150),
+  cnic: z.string().regex(/^[0-9]{5}-[0-9]{7}-[0-9]{1}$/, 'Format: 00000-0000000-0'),
+  dateOfBirth: z.string().min(1, 'Required'),
+  gender: z.string().min(1),
+  maritalStatus: z.string().min(1),
+  bloodGroup: z.string().optional(),
+  profilePhotoUrl: z.string().optional(),
+  personalEmail: z.string().email().optional().or(z.literal('')),
+  officialEmail: z.string().email('Valid email required'),
+  phoneNumber: z.string().min(5, 'Required'),
+  emergencyContactName: z.string().min(2, 'Required'),
+  emergencyContactPhone: z.string().min(5, 'Required'),
+  currentAddress: z.string().min(5, 'Required'),
+  permanentAddress: z.string().min(5, 'Required'),
+  city: z.string().min(2, 'Required'),
+  country: z.string().min(2, 'Required'),
+  departmentId: z.coerce.number().min(1, 'Select a department'),
+  designationId: z.coerce.number().min(1, 'Select a designation'),
+  employmentType: z.string().min(1),
+  joiningDate: z.string().min(1, 'Required'),
+  employmentStatus: z.string().min(1),
+  bankName: z.string().min(2, 'Required'),
+  bankBranchCode: z.string().optional(),
+  bankAccountTitle: z.string().min(2, 'Required'),
+  bankAccountNumber: z.string().min(5, 'Required'),
+  basicSalary: z.coerce.number().min(0),
+  allowances: z.coerce.number().min(0),
+  taxStatus: z.string().min(1),
+  ntn: z.string().optional(),
+  createUserAccount: z.boolean().optional(),
+  initialPassword: z.string().optional(),
+});
+
+type EmployeeFormValues = z.infer<typeof employeeSchema>;
+
+export function EmployeeFormPage() {
+  const { id } = useParams();
+  const isEdit = Boolean(id);
+  const navigate = useNavigate();
+  const { user, offices, activeOfficeId } = useAuth();
+  const { showToast } = useToast();
+  const qc = useQueryClient();
+  const [tab, setTab] = useState<'personal' | 'employment' | 'banking'>('personal');
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+
+  const { data: departments } = useQuery({
+    queryKey: ['departments', activeOfficeId],
+    queryFn: async () => (await api.get<Department[]>('/departments')).data,
+  });
+
+  const { data: designations } = useQuery({
+    queryKey: ['designations', activeOfficeId],
+    queryFn: async () => (await api.get<Designation[]>('/designations')).data,
+  });
+
+  const { data: existing } = useQuery({
+    queryKey: ['employee-detail', id],
+    queryFn: async () => (await api.get<EmployeeDetail>(`/employees/${id}`)).data,
+    enabled: isEdit,
+  });
+
+  const {
+    register,
+    handleSubmit,
+    reset,
+    watch,
+    setValue,
+    formState: { errors, isSubmitting },
+  } = useForm<EmployeeFormValues>({
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    resolver: zodResolver(employeeSchema) as any,
+    defaultValues: {
+      officeId: activeOfficeId || user?.officeId,
+      gender: 'Male',
+      maritalStatus: 'Single',
+      country: 'Pakistan',
+      employmentType: 'Full-Time',
+      employmentStatus: 'Active',
+      taxStatus: 'Filer',
+      basicSalary: 0,
+      allowances: 0,
+      createUserAccount: false,
+    },
+  });
+
+  useEffect(() => {
+    if (existing) {
+      reset({
+        officeId: existing.officeId,
+        employeeCode: existing.employeeCode,
+        fullName: existing.fullName,
+        fatherOrSpouseName: existing.fatherOrSpouseName,
+        cnic: existing.cnic,
+        dateOfBirth: existing.dateOfBirth,
+        gender: existing.gender,
+        maritalStatus: existing.maritalStatus,
+        bloodGroup: existing.bloodGroup || '',
+        profilePhotoUrl: existing.profilePhotoUrl || '',
+        personalEmail: existing.personalEmail || '',
+        officialEmail: existing.officialEmail,
+        phoneNumber: existing.phoneNumber,
+        emergencyContactName: existing.emergencyContactName,
+        emergencyContactPhone: existing.emergencyContactPhone,
+        currentAddress: existing.currentAddress,
+        permanentAddress: existing.permanentAddress,
+        city: existing.city,
+        country: existing.country,
+        departmentId: existing.departmentId,
+        designationId: existing.designationId,
+        employmentType: existing.employmentType,
+        joiningDate: existing.joiningDate,
+        employmentStatus: existing.employmentStatus,
+        bankName: existing.bankName,
+        bankBranchCode: existing.bankBranchCode || '',
+        bankAccountTitle: existing.bankAccountTitle,
+        bankAccountNumber: existing.bankAccountNumber,
+        basicSalary: existing.basicSalary,
+        allowances: existing.allowances,
+        taxStatus: existing.taxStatus,
+        ntn: existing.ntn || '',
+      });
+    }
+  }, [existing, reset]);
+
+  const selectedOffice = watch('officeId') || user?.officeId;
+  const filteredDepts = departments?.filter((d) => !selectedOffice || d.officeId === Number(selectedOffice)) || [];
+  const filteredDesigs = designations?.filter((d) => !selectedOffice || d.officeId === Number(selectedOffice)) || [];
+
+  const onSubmit = async (values: EmployeeFormValues) => {
+    try {
+      const payload = {
+        ...values,
+        personalEmail: values.personalEmail || null,
+        bloodGroup: values.bloodGroup || null,
+        profilePhotoUrl: values.profilePhotoUrl || null,
+        bankBranchCode: values.bankBranchCode || null,
+        ntn: values.ntn || null,
+      };
+      if (isEdit) {
+        await api.put(`/employees/${id}`, payload);
+        showToast('Employee updated');
+      } else {
+        await api.post('/employees', payload);
+        showToast('Employee onboarded');
+      }
+      qc.invalidateQueries({ queryKey: ['employees'] });
+      navigate('/employees');
+    } catch (err) {
+      showToast(getErrorMessage(err), 'error');
+    }
+  };
+
+  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingPhoto(true);
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      const res = await api.post<{ url: string }>('/employees/upload-photo', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+      setValue('profilePhotoUrl', res.data.url);
+      showToast('Profile picture uploaded');
+    } catch (err) {
+      showToast(getErrorMessage(err), 'error');
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
+
+  const photoUrl = watch('profilePhotoUrl');
+
+  return (
+    <div className="max-w-4xl space-y-5">
+      <div className="flex items-center gap-3">
+        <button onClick={() => navigate('/employees')} className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50">
+          <ArrowLeft className="h-4 w-4 text-slate-600" />
+        </button>
+        <div>
+          <h1 className="text-xl font-semibold text-slate-900">{isEdit ? 'Edit Employee' : 'Onboard Employee'}</h1>
+          <p className="text-xs text-slate-500">Complete personal, employment, and compensation records</p>
+        </div>
+      </div>
+
+      {/* Tabs */}
+      <div className="flex gap-1 border-b border-slate-200">
+        {(['personal', 'employment', 'banking'] as const).map((t) => (
+          <button
+            key={t}
+            type="button"
+            onClick={() => setTab(t)}
+            className={`px-4 py-2 text-xs font-medium border-b-2 transition-colors capitalize ${
+              tab === t ? 'border-slate-900 text-slate-900' : 'border-transparent text-slate-500 hover:text-slate-700'
+            }`}
+          >
+            {t === 'banking' ? 'Compensation & Banking' : t}
+          </button>
+        ))}
+      </div>
+
+      <form onSubmit={handleSubmit(onSubmit)} className="bg-white border border-slate-200 rounded-xl p-6 space-y-5">
+        {Object.keys(errors).length > 0 && (
+          <div className="px-3 py-2 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+            Please check all tabs for required fields or formatting errors.
+          </div>
+        )}
+
+        {tab === 'personal' && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="md:col-span-2 flex items-center gap-4 pb-3 border-b border-slate-100">
+              <div className="h-16 w-16 rounded-full border border-slate-200 bg-slate-100 overflow-hidden flex items-center justify-center shrink-0">
+                {photoUrl ? (
+                  <img src={photoUrl} alt="Profile" className="h-full w-full object-cover" />
+                ) : (
+                  <User className="h-7 w-7 text-slate-400" />
+                )}
+              </div>
+              <div className="flex-1 space-y-1.5">
+                <label className="block text-xs font-medium text-slate-700">Profile Picture</label>
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer">
+                    <Upload className="h-3.5 w-3.5" />
+                    {uploadingPhoto ? 'Uploading...' : 'Upload Photo'}
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      onChange={handlePhotoUpload}
+                      className="hidden"
+                      disabled={uploadingPhoto}
+                    />
+                  </label>
+                  <input
+                    {...register('profilePhotoUrl')}
+                    placeholder="Or paste image URL..."
+                    className="flex-1 min-w-[200px] rounded-lg border border-slate-200 px-3 py-1.5 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/10"
+                  />
+                </div>
+              </div>
+            </div>
+            {user?.roleId === 1 && !isEdit && (
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Office</label>
+                <select {...register('officeId')} className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm bg-white">
+                  {offices.map((o) => (
+                    <option key={o.officeId} value={o.officeId}>
+                      {o.officeCode} — {o.officeName}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+            <Field label="Employee Code" error={errors.employeeCode?.message}>
+              <input {...register('employeeCode')} disabled={isEdit} placeholder="EMP-ISB-002" className={inputCls} />
+            </Field>
+            <Field label="Full Name" error={errors.fullName?.message}>
+              <input {...register('fullName')} className={inputCls} />
+            </Field>
+            <Field label="Father / Spouse Name" error={errors.fatherOrSpouseName?.message}>
+              <input {...register('fatherOrSpouseName')} className={inputCls} />
+            </Field>
+            <Field label="CNIC (00000-0000000-0)" error={errors.cnic?.message}>
+              <input {...register('cnic')} placeholder="61101-1234567-1" className={inputCls} />
+            </Field>
+            <Field label="Date of Birth" error={errors.dateOfBirth?.message}>
+              <input type="date" {...register('dateOfBirth')} className={inputCls} />
+            </Field>
+            <Field label="Gender" error={errors.gender?.message}>
+              <select {...register('gender')} className={inputCls}>
+                <option value="Male">Male</option>
+                <option value="Female">Female</option>
+                <option value="Other">Other</option>
+              </select>
+            </Field>
+            <Field label="Marital Status" error={errors.maritalStatus?.message}>
+              <select {...register('maritalStatus')} className={inputCls}>
+                <option value="Single">Single</option>
+                <option value="Married">Married</option>
+              </select>
+            </Field>
+            <Field label="Official Email" error={errors.officialEmail?.message}>
+              <input type="email" {...register('officialEmail')} className={inputCls} />
+            </Field>
+            <Field label="Phone Number" error={errors.phoneNumber?.message}>
+              <input {...register('phoneNumber')} className={inputCls} />
+            </Field>
+            <Field label="Emergency Contact Name" error={errors.emergencyContactName?.message}>
+              <input {...register('emergencyContactName')} className={inputCls} />
+            </Field>
+            <Field label="Emergency Contact Phone" error={errors.emergencyContactPhone?.message}>
+              <input {...register('emergencyContactPhone')} className={inputCls} />
+            </Field>
+            <Field label="City" error={errors.city?.message}>
+              <input {...register('city')} className={inputCls} />
+            </Field>
+            <Field label="Country" error={errors.country?.message}>
+              <input {...register('country')} className={inputCls} />
+            </Field>
+            <div className="md:col-span-2">
+              <Field label="Current Address" error={errors.currentAddress?.message}>
+                <input {...register('currentAddress')} className={inputCls} />
+              </Field>
+            </div>
+            <div className="md:col-span-2">
+              <Field label="Permanent Address" error={errors.permanentAddress?.message}>
+                <input {...register('permanentAddress')} className={inputCls} />
+              </Field>
+            </div>
+          </div>
+        )}
+
+        {tab === 'employment' && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <Field label="Department" error={errors.departmentId?.message}>
+              <select {...register('departmentId')} className={inputCls}>
+                <option value="">Select department...</option>
+                {filteredDepts.map((d) => (
+                  <option key={d.departmentId} value={d.departmentId}>
+                    {d.departmentName}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Designation" error={errors.designationId?.message}>
+              <select {...register('designationId')} className={inputCls}>
+                <option value="">Select designation...</option>
+                {filteredDesigs.map((d) => (
+                  <option key={d.designationId} value={d.designationId}>
+                    {d.designationName}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Employment Type" error={errors.employmentType?.message}>
+              <select {...register('employmentType')} className={inputCls}>
+                <option value="Full-Time">Full-Time</option>
+                <option value="Contract">Contract</option>
+                <option value="Intern">Intern</option>
+              </select>
+            </Field>
+            <Field label="Employment Status" error={errors.employmentStatus?.message}>
+              <select {...register('employmentStatus')} className={inputCls}>
+                <option value="Active">Active</option>
+                <option value="Probation">Probation</option>
+                <option value="OnLeave">On Leave</option>
+                <option value="Resigned">Resigned</option>
+              </select>
+            </Field>
+            <Field label="Joining Date" error={errors.joiningDate?.message}>
+              <input type="date" {...register('joiningDate')} className={inputCls} />
+            </Field>
+
+            {!isEdit && (
+              <div className="md:col-span-2 pt-3 border-t border-slate-100 space-y-3">
+                <label className="flex items-center gap-2 text-xs font-medium text-slate-700">
+                  <input type="checkbox" {...register('createUserAccount')} className="rounded border-slate-300" />
+                  Create Self-Service Portal User Account (Employee Role)
+                </label>
+                {watch('createUserAccount') && (
+                  <Field label="Initial Password (min 8 chars)" error={errors.initialPassword?.message}>
+                    <input type="password" {...register('initialPassword')} placeholder="Employee@123!" className={inputCls} />
+                  </Field>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {tab === 'banking' && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <Field label="Bank Name" error={errors.bankName?.message}>
+              <input {...register('bankName')} className={inputCls} />
+            </Field>
+            <Field label="Branch Code" error={errors.bankBranchCode?.message}>
+              <input {...register('bankBranchCode')} className={inputCls} />
+            </Field>
+            <Field label="Account Title" error={errors.bankAccountTitle?.message}>
+              <input {...register('bankAccountTitle')} className={inputCls} />
+            </Field>
+            <Field label="Account Number / IBAN" error={errors.bankAccountNumber?.message}>
+              <input {...register('bankAccountNumber')} className={inputCls} />
+            </Field>
+            <Field label="Basic Salary" error={errors.basicSalary?.message}>
+              <input type="number" step="0.01" {...register('basicSalary')} className={inputCls} />
+            </Field>
+            <Field label="Allowances" error={errors.allowances?.message}>
+              <input type="number" step="0.01" {...register('allowances')} className={inputCls} />
+            </Field>
+            <Field label="Tax Status" error={errors.taxStatus?.message}>
+              <select {...register('taxStatus')} className={inputCls}>
+                <option value="Filer">Filer</option>
+                <option value="Non-Filer">Non-Filer</option>
+              </select>
+            </Field>
+            <Field label="NTN" error={errors.ntn?.message}>
+              <input {...register('ntn')} className={inputCls} />
+            </Field>
+          </div>
+        )}
+
+        <div className="pt-4 border-t border-slate-200 flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => navigate('/employees')}
+            className="px-4 py-2 text-xs font-medium text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={isSubmitting}
+            className="px-4 py-2 text-xs font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-50"
+          >
+            {isSubmitting ? 'Saving...' : isEdit ? 'Update Employee' : 'Create Employee'}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+const inputCls =
+  'w-full rounded-lg border border-slate-200 px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/10 disabled:bg-slate-50';
+
+function Field({ label, error, children }: { label: string; error?: string; children: React.ReactNode }) {
+  return (
+    <div>
+      <label className="block text-xs font-medium text-slate-700 mb-1">{label}</label>
+      {children}
+      {error && <p className="text-xs text-red-600 mt-1">{error}</p>}
+    </div>
+  );
+}
