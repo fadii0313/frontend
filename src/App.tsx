@@ -9,6 +9,7 @@ import { EmployeesPage } from './pages/EmployeesPage';
 import { EmployeeFormPage } from './pages/EmployeeFormPage';
 import { MyProfilePage } from './pages/MyProfilePage';
 import { DepartmentsPage, DesignationsPage } from './pages/OrganizationPages';
+import { PayrollPage } from './pages/PayrollPage';
 import {
   AuditLogsPage,
   OfficesPage,
@@ -123,6 +124,14 @@ export default function App() {
                   element={
                     <PermissionRoute pageKey="hr.designations">
                       <DesignationsPage />
+                    </PermissionRoute>
+                  }
+                />
+                <Route
+                  path="payroll"
+                  element={
+                    <PermissionRoute pageKey="hr.payroll">
+                      <PayrollPage />
                     </PermissionRoute>
                   }
                 />

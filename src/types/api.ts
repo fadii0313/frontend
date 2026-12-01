@@ -198,3 +198,57 @@ export interface AuditLog {
   ipAddress: string | null;
   timestampUtc: string;
 }
+
+export interface PayrollSchedule {
+  payrollScheduleId: number;
+  officeId: number;
+  officeName: string;
+  employeeId: number;
+  employeeCode: string;
+  employeeName: string;
+  officialEmail: string;
+  departmentName: string;
+  payYear: number;
+  payMonth: number;
+  basicSalary: number;
+  allowances: number;
+  bonus: number;
+  deductions: number;
+  netSalary: number;
+  scheduleScope: string;
+  slipGenerated: boolean;
+  slipGeneratedAtUtc: string | null;
+  slipNumber: string | null;
+  emailGenerated: boolean;
+  emailGeneratedAtUtc: string | null;
+  emailStatus: string;
+  paymentStatus: string;
+}
+
+export interface GeneratedSlip {
+  payrollScheduleId: number;
+  slipNumber: string;
+  officeName: string;
+  employeeCode: string;
+  employeeName: string;
+  departmentName: string;
+  designationName: string;
+  payYear: number;
+  payMonth: number;
+  basicSalary: number;
+  allowances: number;
+  bonus: number;
+  deductions: number;
+  netSalary: number;
+  bankName: string;
+  maskedBankAccount: string;
+  generatedAtUtc: string;
+}
+
+export interface GeneratedEmailPreview {
+  payrollScheduleId: number;
+  toEmail: string;
+  subject: string;
+  body: string;
+  generatedAtUtc: string;
+}

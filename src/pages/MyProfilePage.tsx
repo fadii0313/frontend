@@ -8,8 +8,12 @@ import { useToast } from '../context/ToastContext';
 import type { EmployeeDetail } from '../types/api';
 
 const selfSchema = z.object({
-  phoneNumber: z.string().min(5, 'Phone number is required').max(30),
-  currentAddress: z.string().min(5, 'Current address is required').max(400),
+  phoneNumber: z
+    .string()
+    .min(7, 'Min 7 characters')
+    .max(20, 'Max 20 characters')
+    .regex(/^[0-9+\-\s()]{7,20}$/, 'Valid phone number (7-20 digits)'),
+  currentAddress: z.string().min(5, 'Min 5 characters').max(400, 'Max 400 characters'),
 });
 
 type SelfForm = z.infer<typeof selfSchema>;
