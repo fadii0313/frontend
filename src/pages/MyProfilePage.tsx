@@ -33,7 +33,7 @@ export function MyProfilePage() {
     handleSubmit,
     reset,
     formState: { errors, isSubmitting },
-  } = useForm<SelfForm>({ resolver: zodResolver(selfSchema) });
+  } = useForm<SelfForm>({ mode: 'all', resolver: zodResolver(selfSchema) });
 
   useEffect(() => {
     if (profile) {
@@ -113,6 +113,7 @@ export function MyProfilePage() {
             <label className="block text-xs font-medium text-slate-700 mb-1">Phone Number</label>
             <input
               {...register('phoneNumber')}
+              maxLength={20}
               className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900/10"
             />
             {errors.phoneNumber && <p className="text-xs text-red-600 mt-1">{errors.phoneNumber.message}</p>}

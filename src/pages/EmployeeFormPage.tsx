@@ -85,6 +85,7 @@ export function EmployeeFormPage() {
     setValue,
     formState: { errors, isSubmitting },
   } = useForm<EmployeeFormValues>({
+    mode: 'all',
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     resolver: zodResolver(employeeSchema) as any,
     defaultValues: {
@@ -269,16 +270,16 @@ export function EmployeeFormPage() {
               </div>
             )}
             <Field label="Employee Code" error={errors.employeeCode?.message}>
-              <input {...register('employeeCode')} disabled={isEdit} placeholder="EMP-ISB-002" className={inputCls} />
+              <input {...register('employeeCode')} maxLength={32} disabled={isEdit} placeholder="EMP-ISB-002" className={inputCls} />
             </Field>
             <Field label="Full Name" error={errors.fullName?.message}>
-              <input {...register('fullName')} className={inputCls} />
+              <input {...register('fullName')} maxLength={150} className={inputCls} />
             </Field>
             <Field label="Father / Spouse Name" error={errors.fatherOrSpouseName?.message}>
-              <input {...register('fatherOrSpouseName')} className={inputCls} />
+              <input {...register('fatherOrSpouseName')} maxLength={150} className={inputCls} />
             </Field>
             <Field label="CNIC (00000-0000000-0)" error={errors.cnic?.message}>
-              <input {...register('cnic')} placeholder="61101-1234567-1" className={inputCls} />
+              <input {...register('cnic')} maxLength={15} placeholder="61101-1234567-1" className={inputCls} />
             </Field>
             <Field label="Date of Birth" error={errors.dateOfBirth?.message}>
               <input type="date" {...register('dateOfBirth')} className={inputCls} />
@@ -300,13 +301,13 @@ export function EmployeeFormPage() {
               <input type="email" {...register('officialEmail')} className={inputCls} />
             </Field>
             <Field label="Phone Number" error={errors.phoneNumber?.message}>
-              <input {...register('phoneNumber')} className={inputCls} />
+              <input {...register('phoneNumber')} maxLength={20} placeholder="+92-300-1234567" className={inputCls} />
             </Field>
             <Field label="Emergency Contact Name" error={errors.emergencyContactName?.message}>
-              <input {...register('emergencyContactName')} className={inputCls} />
+              <input {...register('emergencyContactName')} maxLength={150} className={inputCls} />
             </Field>
             <Field label="Emergency Contact Phone" error={errors.emergencyContactPhone?.message}>
-              <input {...register('emergencyContactPhone')} className={inputCls} />
+              <input {...register('emergencyContactPhone')} maxLength={20} placeholder="+92-300-7654321" className={inputCls} />
             </Field>
             <Field label="City" error={errors.city?.message}>
               <input {...register('city')} className={inputCls} />
@@ -396,7 +397,7 @@ export function EmployeeFormPage() {
               <input {...register('bankAccountTitle')} className={inputCls} />
             </Field>
             <Field label="Account Number / IBAN" error={errors.bankAccountNumber?.message}>
-              <input {...register('bankAccountNumber')} className={inputCls} />
+              <input {...register('bankAccountNumber')} maxLength={34} className={inputCls} />
             </Field>
             <Field label="Basic Salary" error={errors.basicSalary?.message}>
               <input type="number" step="0.01" {...register('basicSalary')} className={inputCls} />

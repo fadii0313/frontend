@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { api, getErrorMessage } from '../lib/api';
 import type {
+  AuditLog,
   EmployeeListItem,
   GeneratedEmailPreview,
   GeneratedSlip,
@@ -32,6 +33,8 @@ export function PayrollPage() {
   const [bonus, setBonus] = useState<string>('0');
   const [deductions, setDeductions] = useState<string>('0');
 
+  const [activeTab, setActiveTab] = useState<'schedule' | 'history' | 'logs'>('schedule');
+  const [historyEmployeeId, setHistoryEmployeeId] = useState<string>('');
   const [slipPreview, setSlipPreview] = useState<GeneratedSlip | null>(null);
   const [emailPreview, setEmailPreview] = useState<GeneratedEmailPreview | null>(null);
 
@@ -39,6 +42,23 @@ export function PayrollPage() {
     queryKey: ['payroll', activeOfficeId, year, month],
     queryFn: async () =>
       (await api.get<PayrollSchedule[]>('/payroll', { params: { year, month } })).data,
+  });
+
+  const { data: historyData, isLoading: historyLoading } = useQuery({
+    queryKey: ['payroll-history', activeOfficeId, historyEmployeeId],
+    queryFn: async () =>
+      (
+        await api.get<PayrollSchedule[]>('/payroll/history', {
+          params: { employeeId: historyEmployeeId ? Number(historyEmployeeId) : undefined },
+        })
+      ).data,
+    enabled: activeTab === 'history',
+  });
+
+  const { data: logsData, isLoading: logsLoading } = useQuery({
+    queryKey: ['payroll-logs', activeOfficeId],
+    queryFn: async () => (await api.get<AuditLog[]>('/payroll/logs')).data,
+    enabled: activeTab === 'logs',
   });
 
   const { data: employeesData } = useQuery({
@@ -59,6 +79,8 @@ export function PayrollPage() {
       }),
     onSuccess: (res) => {
       qc.invalidateQueries({ queryKey: ['payroll'] });
+      qc.invalidateQueries({ queryKey: ['payroll-history'] });
+      qc.invalidateQueries({ queryKey: ['payroll-logs'] });
       showToast(`Monthly schedule ready (${res.data.length} employee record(s))`);
     },
     onError: (e) => showToast(getErrorMessage(e), 'error'),
@@ -68,6 +90,8 @@ export function PayrollPage() {
     mutationFn: (id: number) => api.post<GeneratedSlip>(`/payroll/${id}/generate-slip`),
     onSuccess: (res) => {
       qc.invalidateQueries({ queryKey: ['payroll'] });
+      qc.invalidateQueries({ queryKey: ['payroll-history'] });
+      qc.invalidateQueries({ queryKey: ['payroll-logs'] });
       setSlipPreview(res.data);
       showToast(`Salary slip ${res.data.slipNumber} generated`);
     },
@@ -78,6 +102,8 @@ export function PayrollPage() {
     mutationFn: (id: number) => api.post<GeneratedEmailPreview>(`/payroll/${id}/generate-email`),
     onSuccess: (res) => {
       qc.invalidateQueries({ queryKey: ['payroll'] });
+      qc.invalidateQueries({ queryKey: ['payroll-history'] });
+      qc.invalidateQueries({ queryKey: ['payroll-logs'] });
       setEmailPreview(res.data);
       showToast(`Email generated for ${res.data.toEmail}`);
     },
@@ -117,7 +143,7 @@ export function PayrollPage() {
           </p>
         </div>
 
-        {isSuperAdmin && totalCount > 0 && (
+        {isSuperAdmin && totalCount > 0 && activeTab === 'schedule' && (
           <div className="flex items-center gap-2">
             <button
               onClick={() => bulkSlipsMut.mutate()}
@@ -136,6 +162,168 @@ export function PayrollPage() {
           </div>
         )}
       </div>
+
+      {/* Tabs */}
+      <div className="flex gap-1 border-b border-slate-200">
+        {([
+          { id: 'schedule', label: 'Monthly Schedule' },
+          { id: 'history', label: 'Payroll History' },
+          { id: 'logs', label: 'Payroll & Email Logs' },
+        ] as const).map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => setActiveTab(t.id)}
+            className={`px-4 py-2 text-xs font-medium border-b-2 transition-colors ${
+              activeTab === t.id
+                ? 'border-slate-900 text-slate-900'
+                : 'border-transparent text-slate-500 hover:text-slate-700'
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {activeTab === 'history' && (
+        <div className="space-y-4">
+          <div className="bg-white border border-slate-200 rounded-xl p-3 flex items-center gap-3">
+            <label className="text-xs font-medium text-slate-700">Filter by Employee:</label>
+            <select
+              value={historyEmployeeId}
+              onChange={(e) => setHistoryEmployeeId(e.target.value)}
+              className="text-sm border border-slate-200 rounded-lg px-3 py-1.5 bg-white"
+            >
+              <option value="">All Employees</option>
+              {employeesData?.items.map((emp) => (
+                <option key={emp.employeeId} value={emp.employeeId}>
+                  {emp.employeeCode} — {emp.fullName}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+            <table className="w-full text-left text-sm">
+              <thead className="bg-slate-50 border-b border-slate-200 text-xs font-medium text-slate-500">
+                <tr>
+                  <th className="px-4 py-3">Period</th>
+                  <th className="px-4 py-3">Employee</th>
+                  <th className="px-4 py-3">Office</th>
+                  <th className="px-4 py-3 text-right">Net Pay</th>
+                  <th className="px-4 py-3">Slip Status</th>
+                  <th className="px-4 py-3">Email Status</th>
+                  <th className="px-4 py-3">Payment</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {historyLoading ? (
+                  <tr>
+                    <td colSpan={7} className="px-4 py-8 text-center text-xs text-slate-500">Loading history...</td>
+                  </tr>
+                ) : !historyData?.length ? (
+                  <tr>
+                    <td colSpan={7} className="px-4 py-8 text-center text-xs text-slate-500">No payroll history found.</td>
+                  </tr>
+                ) : (
+                  historyData.map((h) => (
+                    <tr key={h.payrollScheduleId} className="hover:bg-slate-50/70">
+                      <td className="px-4 py-3 text-xs font-medium text-slate-800">
+                        {MONTHS[h.payMonth - 1]} {h.payYear}
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="font-medium text-slate-900">{h.employeeName}</div>
+                        <div className="text-xs text-slate-500 font-mono">{h.employeeCode}</div>
+                      </td>
+                      <td className="px-4 py-3 text-xs text-slate-600">{h.officeName}</td>
+                      <td className="px-4 py-3 text-right font-mono font-semibold text-slate-900">
+                        {h.netSalary.toLocaleString()}
+                      </td>
+                      <td className="px-4 py-3 text-xs">
+                        {h.slipGenerated ? (
+                          <div>
+                            <span className="px-2 py-0.5 text-[11px] rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                              {h.slipNumber}
+                            </span>
+                            {h.slipGeneratedAtUtc && (
+                              <div className="text-[10px] text-slate-400 mt-0.5">
+                                {new Date(h.slipGeneratedAtUtc).toISOString().slice(0, 16).replace('T', ' ')}
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="px-2 py-0.5 text-[11px] rounded-full bg-amber-50 text-amber-700 border border-amber-200">Pending</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-xs">
+                        {h.emailGenerated ? (
+                          <div>
+                            <span className="px-2 py-0.5 text-[11px] rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                              {h.emailStatus}
+                            </span>
+                            {h.emailGeneratedAtUtc && (
+                              <div className="text-[10px] text-slate-400 mt-0.5">
+                                {new Date(h.emailGeneratedAtUtc).toISOString().slice(0, 16).replace('T', ' ')}
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="px-2 py-0.5 text-[11px] rounded-full bg-slate-100 text-slate-600 border border-slate-200">Pending</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-xs text-slate-700">{h.paymentStatus}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'logs' && (
+        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-slate-50 border-b border-slate-200 font-medium text-slate-500">
+              <tr>
+                <th className="px-4 py-3">Timestamp (UTC)</th>
+                <th className="px-4 py-3">Actor</th>
+                <th className="px-4 py-3">Action</th>
+                <th className="px-4 py-3">Schedule ID</th>
+                <th className="px-4 py-3">Details</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {logsLoading ? (
+                <tr>
+                  <td colSpan={5} className="px-4 py-8 text-center text-slate-500">Loading payroll logs...</td>
+                </tr>
+              ) : !logsData?.length ? (
+                <tr>
+                  <td colSpan={5} className="px-4 py-8 text-center text-slate-500">No payroll or email logs recorded yet.</td>
+                </tr>
+              ) : (
+                logsData.map((l) => (
+                  <tr key={l.auditLogId}>
+                    <td className="px-4 py-2.5 font-mono text-slate-500">
+                      {new Date(l.timestampUtc).toISOString().replace('T', ' ').slice(0, 19)}
+                    </td>
+                    <td className="px-4 py-2.5 text-slate-800">{l.userEmail || 'System'}</td>
+                    <td className="px-4 py-2.5">
+                      <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-medium">{l.action}</span>
+                    </td>
+                    <td className="px-4 py-2.5 font-mono text-slate-600">#{l.entityId}</td>
+                    <td className="px-4 py-2.5 text-slate-600 max-w-md truncate">{l.newValues || '—'}</td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {activeTab === 'schedule' && (
+        <>
 
       {/* Summary KPIs */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
@@ -371,6 +559,8 @@ export function PayrollPage() {
           </table>
         </div>
       </div>
+      </>
+      )}
 
       {/* Salary Slip Modal */}
       {slipPreview && (

@@ -25,6 +25,7 @@ export function LoginPage() {
     setValue,
     formState: { errors, isSubmitting },
   } = useForm<LoginForm>({
+    mode: 'all',
     resolver: zodResolver(loginSchema),
   });
 
