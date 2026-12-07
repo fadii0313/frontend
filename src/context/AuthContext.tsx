@@ -88,9 +88,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await loadOffices();
   };
 
-  const logout = async () => {
+  const logout = useCallback(async () => {
     try {
       await api.post('/auth/logout');
+    } catch {
+      // Ignore network/401 errors during forced/idle logout
     } finally {
       setAccessToken(null);
       setUser(null);
@@ -98,7 +100,37 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setOffices([]);
       setSelectedOfficeId(0);
     }
-  };
+  }, []);
+
+  // Automatic 15-minute inactivity session logout
+  useEffect(() => {
+    if (!user) return;
+    const IDLE_TIMEOUT_MS = 15 * 60 * 1000;
+    let timer: ReturnType<typeof setTimeout>;
+
+    const resetTimer = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        void logout();
+      }, IDLE_TIMEOUT_MS);
+    };
+
+    const events: (keyof WindowEventMap)[] = [
+      'mousemove',
+      'mousedown',
+      'keydown',
+      'scroll',
+      'touchstart',
+      'click',
+    ];
+    events.forEach((ev) => window.addEventListener(ev, resetTimer, { passive: true }));
+    resetTimer();
+
+    return () => {
+      clearTimeout(timer);
+      events.forEach((ev) => window.removeEventListener(ev, resetTimer));
+    };
+  }, [user, logout]);
 
   const switchOffice = async (officeId: number) => {
     if (user?.roleId !== 1) return;

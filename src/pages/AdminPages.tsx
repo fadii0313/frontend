@@ -10,6 +10,7 @@ import { COUNTRIES, getCitiesForCountry } from '../lib/options';
 import type {
   AuditLog,
   AuditLogFacets,
+  EmailDeliveryLog,
   EmployeeListItem,
   Office,
   PageDto,
@@ -486,17 +487,23 @@ export function UsersPage() {
   const [viewingUser, setViewingUser] = useState<UserDto | null>(null);
   const [oneTimeCreds, setOneTimeCreds] = useState<{ email: string; password: string } | null>(null);
   const [userStatusFilter, setUserStatusFilter] = useState<'active' | 'inactive' | 'all'>('all');
+  const [creationTypeFilter, setCreationTypeFilter] = useState<'all' | 'Employee Onboarding' | 'Super Admin Created'>('all');
   const [userPage, setUserPage] = useState(1);
   const [userPageSize, setUserPageSize] = useState(10);
 
   const userIsActive = userStatusFilter === 'active' ? true : userStatusFilter === 'inactive' ? false : undefined;
 
   const { data } = useQuery({
-    queryKey: ['users', activeOfficeId, userStatusFilter, userPage, userPageSize],
+    queryKey: ['users', activeOfficeId, userStatusFilter, creationTypeFilter, userPage, userPageSize],
     queryFn: async () =>
       (
         await api.get<PagedResult<UserDto>>('/users', {
-          params: { page: userPage, pageSize: userPageSize, isActive: userIsActive },
+          params: {
+            page: userPage,
+            pageSize: userPageSize,
+            isActive: userIsActive,
+            creationType: creationTypeFilter === 'all' ? undefined : creationTypeFilter,
+          },
         })
       ).data,
   });
@@ -567,23 +574,49 @@ export function UsersPage() {
           <h1 className="text-xl font-semibold text-slate-900">User Management</h1>
           <p className="text-xs text-slate-500 mt-0.5">Strictly 3 fixed roles: SuperAdmin, Admin, Employee</p>
         </div>
-        <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs">
-          {([
-            { id: 'all', label: `All (${data?.items.length ?? 0})` },
-            { id: 'active', label: `Active (${data?.items.filter((u) => u.isActive).length ?? 0})` },
-            { id: 'inactive', label: `Inactive (${data?.items.filter((u) => !u.isActive).length ?? 0})` },
-          ] as const).map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setUserStatusFilter(t.id)}
-              className={`px-3 py-1.5 rounded-md font-medium transition-colors ${
-                userStatusFilter === t.id ? 'bg-[#006837] text-white' : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs">
+            {([
+              { id: 'all', label: 'All Sources' },
+              { id: 'Employee Onboarding', label: 'Employee Onboarding' },
+              { id: 'Super Admin Created', label: 'Created by Admin' },
+            ] as const).map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => {
+                  setCreationTypeFilter(t.id);
+                  setUserPage(1);
+                }}
+                className={`px-3 py-1.5 rounded-md font-medium transition-colors ${
+                  creationTypeFilter === t.id ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+          <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs">
+            {([
+              { id: 'all', label: `All (${data?.items.length ?? 0})` },
+              { id: 'active', label: `Active (${data?.items.filter((u) => u.isActive).length ?? 0})` },
+              { id: 'inactive', label: `Inactive (${data?.items.filter((u) => !u.isActive).length ?? 0})` },
+            ] as const).map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => {
+                  setUserStatusFilter(t.id);
+                  setUserPage(1);
+                }}
+                className={`px-3 py-1.5 rounded-md font-medium transition-colors ${
+                  userStatusFilter === t.id ? 'bg-[#006837] text-white' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -716,6 +749,7 @@ export function UsersPage() {
             <tr>
               <th className="px-4 py-3">User / Login Email</th>
               <th className="px-4 py-3">Role</th>
+              <th className="px-4 py-3">Creation Type</th>
               <th className="px-4 py-3">Office</th>
               <th className="px-4 py-3">Last Login</th>
               <th className="px-4 py-3">Status</th>
@@ -735,6 +769,17 @@ export function UsersPage() {
                   )}
                 </td>
                 <td className="px-4 py-3 text-xs font-medium text-slate-700">{u.roleName}</td>
+                <td className="px-4 py-3">
+                  <span
+                    className={`px-2 py-0.5 text-[11px] rounded-full border ${
+                      u.creationType === 'Employee Onboarding'
+                        ? 'bg-sky-50 text-sky-700 border-sky-200'
+                        : 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                    }`}
+                  >
+                    {u.creationType || 'Super Admin Created'}
+                  </span>
+                </td>
                 <td className="px-4 py-3 text-xs text-slate-600">{u.officeName}</td>
                 <td className="px-4 py-3 text-xs text-slate-500 font-mono">
                   {u.lastLoginAt ? new Date(u.lastLoginAt).toISOString().slice(0, 16).replace('T', ' ') : 'Never'}
@@ -858,9 +903,21 @@ export function UsersPage() {
                   ? new Date(viewingUser.lastLoginAt).toISOString().slice(0, 19).replace('T', ' ')
                   : 'Never'}
               </dd>
+              <dt className="text-slate-500">Created By</dt>
+              <dd className="text-slate-900">{viewingUser.createdByName || 'System'}</dd>
+              <dt className="text-slate-500">Creation Type</dt>
+              <dd className="text-slate-900 font-medium">{viewingUser.creationType || 'Super Admin Created'}</dd>
               <dt className="text-slate-500">Created At (UTC)</dt>
               <dd className="text-slate-900 font-mono">
                 {new Date(viewingUser.createdAt).toISOString().slice(0, 19).replace('T', ' ')}
+              </dd>
+              <dt className="text-slate-500">Last Modified By</dt>
+              <dd className="text-slate-900">{viewingUser.updatedByName || '—'}</dd>
+              <dt className="text-slate-500">Last Modified Date (UTC)</dt>
+              <dd className="text-slate-900 font-mono">
+                {viewingUser.updatedAt
+                  ? new Date(viewingUser.updatedAt).toISOString().slice(0, 19).replace('T', ' ')
+                  : '—'}
               </dd>
             </dl>
             {isSuperAdmin && (
@@ -1610,6 +1667,10 @@ export function AuditLogsPage() {
   const [toLocal, setToLocal] = useState('');
   const [exporting, setExporting] = useState(false);
   const [selectedLog, setSelectedLog] = useState<AuditLog | null>(null);
+  const [logTab, setLogTab] = useState<'audit' | 'email'>('audit');
+  const [emailPage, setEmailPage] = useState(1);
+  const [emailStatus, setEmailStatus] = useState('');
+  const [emailSearch, setEmailSearch] = useState('');
 
   const fromUtc = fromLocal ? new Date(fromLocal).toISOString() : undefined;
   const toUtc = toLocal ? new Date(toLocal).toISOString() : undefined;
@@ -1636,6 +1697,23 @@ export function AuditLogsPage() {
           params: { page, pageSize, ...filterParams },
         })
       ).data,
+    enabled: logTab === 'audit',
+  });
+
+  const { data: emailLogsData, isLoading: emailLogsLoading } = useQuery({
+    queryKey: ['email-delivery-logs', activeOfficeId, emailPage, emailStatus, emailSearch],
+    queryFn: async () =>
+      (
+        await api.get<PagedResult<EmailDeliveryLog>>('/email-logs', {
+          params: {
+            page: emailPage,
+            pageSize: 20,
+            status: emailStatus || undefined,
+            search: emailSearch || undefined,
+          },
+        })
+      ).data,
+    enabled: logTab === 'email',
   });
 
   const handleExportExcel = async () => {
@@ -1699,25 +1777,137 @@ export function AuditLogsPage() {
           <p className="text-xs text-slate-500 mt-0.5">Immutable security and data change history</p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={handleExportPdf}
-            disabled={exporting}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#01411C] bg-emerald-50 border border-[#006837]/30 rounded-lg hover:bg-emerald-100 disabled:opacity-50"
-          >
-            <Download className="h-3.5 w-3.5" /> Export PDF
-          </button>
-          <button
-            type="button"
-            onClick={handleExportExcel}
-            disabled={exporting}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-white bg-[#006837] rounded-lg hover:bg-[#01411C] disabled:opacity-50"
-          >
-            <FileSpreadsheet className="h-3.5 w-3.5" /> Export Excel
-          </button>
-        </div>
+        {logTab === 'audit' && (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleExportPdf}
+              disabled={exporting}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#01411C] bg-emerald-50 border border-[#006837]/30 rounded-lg hover:bg-emerald-100 disabled:opacity-50"
+            >
+              <Download className="h-3.5 w-3.5" /> Export PDF
+            </button>
+            <button
+              type="button"
+              onClick={handleExportExcel}
+              disabled={exporting}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-white bg-[#006837] rounded-lg hover:bg-[#01411C] disabled:opacity-50"
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5" /> Export Excel
+            </button>
+          </div>
+        )}
       </div>
+
+      {/* Tabs: Audit Logs vs Email Delivery Logs */}
+      <div className="flex gap-1 border-b border-slate-200">
+        <button
+          type="button"
+          onClick={() => setLogTab('audit')}
+          className={`px-4 py-2 text-xs font-medium border-b-2 transition-colors ${
+            logTab === 'audit' ? 'border-[#006837] text-[#01411C]' : 'border-transparent text-slate-500 hover:text-slate-700'
+          }`}
+        >
+          Audit Logs
+        </button>
+        <button
+          type="button"
+          onClick={() => setLogTab('email')}
+          className={`px-4 py-2 text-xs font-medium border-b-2 transition-colors ${
+            logTab === 'email' ? 'border-[#006837] text-[#01411C]' : 'border-transparent text-slate-500 hover:text-slate-700'
+          }`}
+        >
+          Email Delivery Logs
+        </button>
+      </div>
+
+      {logTab === 'email' && (
+        <div className="space-y-3">
+          <div className="bg-white border border-slate-200 rounded-xl p-3 flex flex-wrap gap-3 items-center">
+            <input
+              value={emailSearch}
+              onChange={(e) => {
+                setEmailSearch(e.target.value);
+                setEmailPage(1);
+              }}
+              placeholder="Search recipient, subject, or error..."
+              className="flex-1 min-w-[200px] text-xs border border-slate-200 rounded-lg px-3 py-1.5"
+            />
+            <select
+              value={emailStatus}
+              onChange={(e) => {
+                setEmailStatus(e.target.value);
+                setEmailPage(1);
+              }}
+              className="text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white"
+            >
+              <option value="">All Statuses</option>
+              <option value="Sent">Sent</option>
+              <option value="Failed">Failed</option>
+              <option value="Skipped">Skipped</option>
+            </select>
+          </div>
+          <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 border-b border-slate-200 font-medium text-slate-500">
+                <tr>
+                  <th className="px-4 py-3">Timestamp (UTC)</th>
+                  <th className="px-4 py-3">Recipient</th>
+                  <th className="px-4 py-3">Subject</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3">Message ID / Details</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {emailLogsLoading ? (
+                  <tr>
+                    <td colSpan={5} className="px-4 py-8 text-center text-slate-500">Loading email logs...</td>
+                  </tr>
+                ) : !emailLogsData?.items.length ? (
+                  <tr>
+                    <td colSpan={5} className="px-4 py-8 text-center text-slate-500">No email delivery logs recorded yet.</td>
+                  </tr>
+                ) : (
+                  emailLogsData.items.map((el) => (
+                    <tr key={el.emailLogId}>
+                      <td className="px-4 py-2.5 font-mono text-slate-500 whitespace-nowrap">
+                        {new Date(el.createdAtUtc).toISOString().replace('T', ' ').slice(0, 19)}
+                      </td>
+                      <td className="px-4 py-2.5 font-mono text-slate-800">{el.recipientEmail}</td>
+                      <td className="px-4 py-2.5 text-slate-700">{el.subject}</td>
+                      <td className="px-4 py-2.5">
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[11px] border ${
+                            el.status === 'Sent'
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : el.status === 'Failed'
+                              ? 'bg-red-50 text-red-700 border-red-200'
+                              : 'bg-amber-50 text-amber-700 border-amber-200'
+                          }`}
+                        >
+                          {el.status}
+                        </span>
+                      </td>
+                      <td className="px-4 py-2.5 text-slate-600 font-mono max-w-xs truncate" title={el.errorMessage || el.providerMessageId || ''}>
+                        {el.providerMessageId || el.errorMessage || '—'}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+            <PaginationBar
+              page={emailPage}
+              pageSize={20}
+              totalCount={emailLogsData?.totalCount ?? 0}
+              onPageChange={setEmailPage}
+            />
+          </div>
+        </div>
+      )}
+
+      {logTab === 'audit' && (
+      <>
 
       {/* Filters */}
       <div className="bg-white border border-slate-200 rounded-xl p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 items-end">
@@ -1960,6 +2150,8 @@ export function AuditLogsPage() {
             )}
           </div>
         </div>
+      )}
+      </>
       )}
     </div>
   );

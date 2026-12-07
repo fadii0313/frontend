@@ -147,6 +147,8 @@ export interface EmployeeDetail {
   userId: number | null;
   isSensitiveDataMasked: boolean;
   createdAt: string;
+  generatedTempPassword?: string | null;
+  emailDeliveryStatus?: string | null;
 }
 
 export interface PageDto {
@@ -194,6 +196,11 @@ export interface UserDto {
   linkedEmployeeId?: number | null;
   linkedEmployeeCode?: string | null;
   linkedEmployeeName?: string | null;
+  creationType?: string;
+  createdByName?: string | null;
+  updatedBy?: number | null;
+  updatedByName?: string | null;
+  updatedAt?: string | null;
 }
 
 export interface AuditLog {
@@ -292,6 +299,19 @@ export interface AuditLogFacets {
   actions: string[];
   entities: string[];
   users: { userId: number; fullName: string; email: string }[];
+}
+
+export interface EmailDeliveryLog {
+  emailLogId: number;
+  officeId: number | null;
+  userId: number | null;
+  employeeId: number | null;
+  recipientEmail: string;
+  subject: string;
+  status: string;
+  providerMessageId: string | null;
+  errorMessage: string | null;
+  createdAtUtc: string;
 }
 
 export interface AttendanceRecord {

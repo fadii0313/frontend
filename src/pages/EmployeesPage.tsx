@@ -28,6 +28,7 @@ export function EmployeesPage() {
   const [pageSize, setPageSize] = useState(10);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [showImportModal, setShowImportModal] = useState(false);
+  const [pendingImportFile, setPendingImportFile] = useState<File | null>(null);
   const [importingExcel, setImportingExcel] = useState(false);
   const [importResult, setImportResult] = useState<EmployeeExcelImportResult | null>(null);
 
@@ -144,25 +145,33 @@ export function EmployeesPage() {
     }
   };
 
-  const handleImportExcel = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleSelectImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setImportResult(null);
+    setPendingImportFile(file);
+    e.target.value = '';
+  };
+
+  const handleConfirmImportExcel = async () => {
+    if (!pendingImportFile) return;
     setImportingExcel(true);
     setImportResult(null);
     try {
       const formData = new FormData();
-      formData.append('file', file);
+      formData.append('file', pendingImportFile);
       const res = await api.post<EmployeeExcelImportResult>('/employees/import-excel', formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
       });
       setImportResult(res.data);
+      setPendingImportFile(null);
       qc.invalidateQueries({ queryKey: ['employees'] });
+      qc.invalidateQueries({ queryKey: ['users'] });
       showToast(`Imported ${res.data.importedCount} employee(s)`);
     } catch (err) {
       showToast(getErrorMessage(err), 'error');
     } finally {
       setImportingExcel(false);
-      e.target.value = '';
     }
   };
 
@@ -180,6 +189,7 @@ export function EmployeesPage() {
             <button
               onClick={() => {
                 setImportResult(null);
+                setPendingImportFile(null);
                 setShowImportModal(true);
               }}
               className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#01411C] bg-emerald-50 border border-[#006837]/30 rounded-lg hover:bg-emerald-100"
@@ -420,7 +430,7 @@ export function EmployeesPage() {
                 <input
                   type="file"
                   accept=".xlsx"
-                  onChange={handleImportExcel}
+                  onChange={handleSelectImportFile}
                   disabled={importingExcel}
                   className="hidden"
                 />
@@ -442,6 +452,67 @@ export function EmployeesPage() {
                 )}
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Confirm Upload User List File Popup */}
+      {showImportModal && isSuperAdmin && pendingImportFile && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/45 p-4">
+          <div className="w-full max-w-md bg-white border border-slate-200 rounded-xl p-6 space-y-4 shadow-xl">
+            <div className="flex items-start justify-between border-b border-slate-200 pb-3">
+              <div>
+                <h3 className="text-base font-semibold text-slate-900">Confirm Upload User List File</h3>
+                <p className="text-xs text-slate-500 mt-0.5">Review file details before importing &amp; creating user accounts</p>
+              </div>
+              <button
+                type="button"
+                disabled={importingExcel}
+                onClick={() => setPendingImportFile(null)}
+                className="text-slate-400 hover:text-slate-700 disabled:opacity-50"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="rounded-lg border border-emerald-200 bg-emerald-50/60 p-3.5 text-xs space-y-1.5">
+              <div className="flex items-center gap-2 font-semibold text-[#01411C]">
+                <FileSpreadsheet className="h-4 w-4 shrink-0" />
+                <span className="truncate">{pendingImportFile.name}</span>
+              </div>
+              <div className="text-slate-600">
+                Size: <span className="font-mono">{(pendingImportFile.size / 1024).toFixed(1)} KB</span>
+              </div>
+            </div>
+
+            <div className="text-xs text-slate-600 space-y-1.5 bg-slate-50 border border-slate-200 rounded-lg p-3">
+              <p className="font-medium text-slate-800">Confirming this upload will:</p>
+              <ul className="list-disc pl-4 space-y-1">
+                <li>Create employee records in the Employee Master directory.</li>
+                <li>Auto-create <span className="font-medium text-slate-800">Employee</span> user accounts (<span className="font-mono">Creation Type: Employee Onboarding</span>) with temporary passwords.</li>
+                <li>Send &amp; log onboarding login credential emails to each employee&apos;s official email.</li>
+              </ul>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={importingExcel}
+                onClick={() => setPendingImportFile(null)}
+                className="px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={importingExcel}
+                onClick={handleConfirmImportExcel}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-[#006837] rounded-lg hover:bg-[#01411C] disabled:opacity-50"
+              >
+                <Upload className="h-3.5 w-3.5" />
+                {importingExcel ? 'Uploading & Importing...' : 'Confirm & Upload'}
+              </button>
+            </div>
           </div>
         </div>
       )}

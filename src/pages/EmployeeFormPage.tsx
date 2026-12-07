@@ -170,15 +170,20 @@ export function EmployeeFormPage() {
         profilePhotoUrl: values.profilePhotoUrl || null,
         bankBranchCode: values.bankBranchCode || null,
         ntn: values.ntn || null,
-        createUserAccount: false,
+        createUserAccount: !isEdit,
         initialPassword: null,
       };
       if (isEdit) {
         await api.put(`/employees/${id}`, payload);
         showToast('Employee updated');
       } else {
-        await api.post('/employees', payload);
-        showToast('Employee onboarded');
+        const res = await api.post<EmployeeDetail>('/employees', payload);
+        const emailNote = res.data.emailDeliveryStatus ? ` · Email: ${res.data.emailDeliveryStatus}` : '';
+        showToast(
+          res.data.generatedTempPassword
+            ? `Employee onboarded! Temp Password: ${res.data.generatedTempPassword}${emailNote}`
+            : 'Employee onboarded'
+        );
       }
       qc.invalidateQueries({ queryKey: ['employees'] });
       navigate('/employees');
