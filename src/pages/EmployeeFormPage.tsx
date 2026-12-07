@@ -8,7 +8,15 @@ import { ArrowLeft, Upload, User } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { api, getErrorMessage } from '../lib/api';
+import { BANKS, COUNTRIES, getCitiesForCountry } from '../lib/options';
 import type { Department, Designation, EmployeeDetail } from '../types/api';
+
+function formatCnic(raw: string): string {
+  const digits = raw.replace(/\D/g, '').slice(0, 13);
+  if (digits.length <= 5) return digits;
+  if (digits.length <= 12) return `${digits.slice(0, 5)}-${digits.slice(5)}`;
+  return `${digits.slice(0, 5)}-${digits.slice(5, 12)}-${digits.slice(12)}`;
+}
 
 const phoneRegex = /^[0-9+\-\s()]{7,20}$/;
 
@@ -60,6 +68,9 @@ export function EmployeeFormPage() {
   const qc = useQueryClient();
   const [tab, setTab] = useState<'personal' | 'employment' | 'banking'>('personal');
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [isOtherBank, setIsOtherBank] = useState(false);
+  const [isOtherCity, setIsOtherCity] = useState(false);
+  const [isOtherCountry, setIsOtherCountry] = useState(false);
 
   const { data: departments } = useQuery({
     queryKey: ['departments', activeOfficeId],
@@ -93,6 +104,8 @@ export function EmployeeFormPage() {
       gender: 'Male',
       maritalStatus: 'Single',
       country: 'Pakistan',
+      city: 'Islamabad',
+      bankName: 'Meezan Bank',
       employmentType: 'Full-Time',
       employmentStatus: 'Active',
       taxStatus: 'Filer',
@@ -138,6 +151,9 @@ export function EmployeeFormPage() {
         taxStatus: existing.taxStatus,
         ntn: existing.ntn || '',
       });
+      setIsOtherCountry(!COUNTRIES.includes(existing.country as (typeof COUNTRIES)[number]));
+      setIsOtherCity(!getCitiesForCountry(existing.country).includes(existing.city));
+      setIsOtherBank(!BANKS.includes(existing.bankName as (typeof BANKS)[number]));
     }
   }, [existing, reset]);
 
@@ -154,6 +170,8 @@ export function EmployeeFormPage() {
         profilePhotoUrl: values.profilePhotoUrl || null,
         bankBranchCode: values.bankBranchCode || null,
         ntn: values.ntn || null,
+        createUserAccount: false,
+        initialPassword: null,
       };
       if (isEdit) {
         await api.put(`/employees/${id}`, payload);
@@ -261,11 +279,13 @@ export function EmployeeFormPage() {
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1">Office</label>
                 <select {...register('officeId')} className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm bg-white">
-                  {offices.map((o) => (
-                    <option key={o.officeId} value={o.officeId}>
-                      {o.officeCode} — {o.officeName}
-                    </option>
-                  ))}
+                  {offices
+                    .filter((o) => o.isActive)
+                    .map((o) => (
+                      <option key={o.officeId} value={o.officeId}>
+                        {o.officeCode} — {o.officeName}
+                      </option>
+                    ))}
                 </select>
               </div>
             )}
@@ -279,7 +299,18 @@ export function EmployeeFormPage() {
               <input {...register('fatherOrSpouseName')} maxLength={150} className={inputCls} />
             </Field>
             <Field label="CNIC (00000-0000000-0)" error={errors.cnic?.message}>
-              <input {...register('cnic')} maxLength={15} placeholder="61101-1234567-1" className={inputCls} />
+              <input
+                {...register('cnic', {
+                  onChange: (e) => {
+                    const formatted = formatCnic(e.target.value);
+                    setValue('cnic', formatted, { shouldValidate: true, shouldDirty: true });
+                  },
+                })}
+                inputMode="numeric"
+                maxLength={15}
+                placeholder="61101-1234567-1"
+                className={inputCls}
+              />
             </Field>
             <Field label="Date of Birth" error={errors.dateOfBirth?.message}>
               <input type="date" {...register('dateOfBirth')} className={inputCls} />
@@ -309,11 +340,69 @@ export function EmployeeFormPage() {
             <Field label="Emergency Contact Phone" error={errors.emergencyContactPhone?.message}>
               <input {...register('emergencyContactPhone')} maxLength={20} placeholder="+92-300-7654321" className={inputCls} />
             </Field>
-            <Field label="City" error={errors.city?.message}>
-              <input {...register('city')} className={inputCls} />
-            </Field>
             <Field label="Country" error={errors.country?.message}>
-              <input {...register('country')} className={inputCls} />
+              <select
+                value={isOtherCountry ? 'Other' : watch('country')}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val === 'Other') {
+                    setIsOtherCountry(true);
+                    setValue('country', '', { shouldValidate: true });
+                    setIsOtherCity(true);
+                    setValue('city', '', { shouldValidate: true });
+                  } else {
+                    setIsOtherCountry(false);
+                    setValue('country', val, { shouldValidate: true });
+                    const nextCities = getCitiesForCountry(val);
+                    if (nextCities[0] && nextCities[0] !== 'Other') {
+                      setIsOtherCity(false);
+                      setValue('city', nextCities[0], { shouldValidate: true });
+                    } else {
+                      setIsOtherCity(true);
+                      setValue('city', '', { shouldValidate: true });
+                    }
+                  }
+                }}
+                className={inputCls}
+              >
+                {COUNTRIES.map((c) => (
+                  <option key={c} value={c}>{c}</option>
+                ))}
+              </select>
+              {isOtherCountry && (
+                <input
+                  {...register('country')}
+                  placeholder="Enter country name..."
+                  className={`${inputCls} mt-2`}
+                />
+              )}
+            </Field>
+            <Field label="City" error={errors.city?.message}>
+              <select
+                value={isOtherCity ? 'Other' : watch('city')}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val === 'Other') {
+                    setIsOtherCity(true);
+                    setValue('city', '', { shouldValidate: true });
+                  } else {
+                    setIsOtherCity(false);
+                    setValue('city', val, { shouldValidate: true });
+                  }
+                }}
+                className={inputCls}
+              >
+                {getCitiesForCountry(isOtherCountry ? 'Other' : watch('country')).map((c) => (
+                  <option key={c} value={c}>{c}</option>
+                ))}
+              </select>
+              {isOtherCity && (
+                <input
+                  {...register('city')}
+                  placeholder="Enter city name..."
+                  className={`${inputCls} mt-2`}
+                />
+              )}
             </Field>
             <div className="md:col-span-2">
               <Field label="Current Address" error={errors.currentAddress?.message}>
@@ -360,6 +449,7 @@ export function EmployeeFormPage() {
             <Field label="Employment Status" error={errors.employmentStatus?.message}>
               <select {...register('employmentStatus')} className={inputCls}>
                 <option value="Active">Active</option>
+                <option value="Inactive">Inactive</option>
                 <option value="Probation">Probation</option>
                 <option value="OnLeave">On Leave</option>
                 <option value="Resigned">Resigned</option>
@@ -368,27 +458,38 @@ export function EmployeeFormPage() {
             <Field label="Joining Date" error={errors.joiningDate?.message}>
               <input type="date" {...register('joiningDate')} className={inputCls} />
             </Field>
-
-            {!isEdit && (
-              <div className="md:col-span-2 pt-3 border-t border-slate-100 space-y-3">
-                <label className="flex items-center gap-2 text-xs font-medium text-slate-700">
-                  <input type="checkbox" {...register('createUserAccount')} className="rounded border-slate-300" />
-                  Create Self-Service Portal User Account (Employee Role)
-                </label>
-                {watch('createUserAccount') && (
-                  <Field label="Initial Password (min 8 chars)" error={errors.initialPassword?.message}>
-                    <input type="password" {...register('initialPassword')} placeholder="Employee@123!" className={inputCls} />
-                  </Field>
-                )}
-              </div>
-            )}
           </div>
         )}
 
         {tab === 'banking' && (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <Field label="Bank Name" error={errors.bankName?.message}>
-              <input {...register('bankName')} className={inputCls} />
+              <select
+                value={isOtherBank ? 'Other' : watch('bankName')}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val === 'Other') {
+                    setIsOtherBank(true);
+                    setValue('bankName', '', { shouldValidate: true });
+                  } else {
+                    setIsOtherBank(false);
+                    setValue('bankName', val, { shouldValidate: true });
+                  }
+                }}
+                className={inputCls}
+              >
+                {BANKS.map((b) => (
+                  <option key={b} value={b}>{b}</option>
+                ))}
+              </select>
+              {isOtherBank && (
+                <input
+                  {...register('bankName')}
+                  placeholder="Enter bank name..."
+                  maxLength={120}
+                  className={`${inputCls} mt-2`}
+                />
+              )}
             </Field>
             <Field label="Branch Code" error={errors.bankBranchCode?.message}>
               <input {...register('bankBranchCode')} className={inputCls} />

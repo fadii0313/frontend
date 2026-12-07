@@ -7,6 +7,14 @@ export interface AuthUser {
   officeId: number;
   officeCode: string;
   officeName: string;
+  mustChangePassword?: boolean;
+}
+
+export interface EmployeeExcelImportResult {
+  importedCount: number;
+  skippedCount: number;
+  errors: string[];
+  importedEmployees: EmployeeListItem[];
 }
 
 export interface PageTreeNode {
@@ -183,6 +191,9 @@ export interface UserDto {
   isActive: boolean;
   lastLoginAt: string | null;
   createdAt: string;
+  linkedEmployeeId?: number | null;
+  linkedEmployeeCode?: string | null;
+  linkedEmployeeName?: string | null;
 }
 
 export interface AuditLog {
@@ -190,6 +201,7 @@ export interface AuditLog {
   officeId: number | null;
   userId: number | null;
   userEmail: string | null;
+  userFullName: string | null;
   action: string;
   entityName: string;
   entityId: string | null;
@@ -223,6 +235,7 @@ export interface PayrollSchedule {
   emailGeneratedAtUtc: string | null;
   emailStatus: string;
   paymentStatus: string;
+  cnic?: string;
 }
 
 export interface GeneratedSlip {
@@ -251,4 +264,47 @@ export interface GeneratedEmailPreview {
   subject: string;
   body: string;
   generatedAtUtc: string;
+  attachmentFileName?: string | null;
+}
+
+export interface PayrollExistingItem {
+  employeeId: number;
+  employeeCode: string;
+  employeeName: string;
+  slipGenerated: boolean;
+  emailGenerated: boolean;
+  createdByName: string | null;
+  createdAtUtc: string;
+}
+
+export interface PayrollExistingCheck {
+  hasExisting: boolean;
+  existingCount: number;
+  missingCount: number;
+  slipsGeneratedCount: number;
+  emailsGeneratedCount: number;
+  createdByName: string | null;
+  lastCreatedAtUtc: string | null;
+  existingItems: PayrollExistingItem[];
+}
+
+export interface AuditLogFacets {
+  actions: string[];
+  entities: string[];
+  users: { userId: number; fullName: string; email: string }[];
+}
+
+export interface AttendanceRecord {
+  attendanceId: number;
+  officeId: number;
+  officeName: string;
+  employeeId: number;
+  employeeCode: string;
+  employeeName: string;
+  departmentName: string;
+  attendanceDate: string;
+  checkInUtc: string | null;
+  checkOutUtc: string | null;
+  status: string;
+  remarks: string | null;
 }

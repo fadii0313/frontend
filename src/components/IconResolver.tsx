@@ -2,6 +2,7 @@ import {
   Award,
   Building,
   Building2,
+  CalendarCheck,
   FileSearch,
   FileText,
   FolderTree,
@@ -9,6 +10,7 @@ import {
   Landmark,
   LayoutDashboard,
   Lock,
+  Receipt,
   ShieldCheck,
   UserCheck,
   UserCircle,
@@ -32,6 +34,8 @@ const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
   Lock,
   FileSearch,
   FileText,
+  CalendarCheck,
+  Receipt,
 };
 
 export function DynamicIcon({ name, className = 'h-4 w-4' }: { name?: string | null; className?: string }) {

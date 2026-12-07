@@ -1,15 +1,23 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Calendar, CheckCircle2, Clock, FileText, Mail, Play, Printer, X } from 'lucide-react';
+import { Calendar, CheckCircle2, Clock, Download, FileSpreadsheet, FileText, Mail, Play, Printer, X } from 'lucide-react';
+import { PaginationBar } from '../components/PaginationBar';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { api, getErrorMessage } from '../lib/api';
+import {
+  downloadBulkSalaryPdf,
+  downloadSingleSalaryPdf,
+  type SalarySlipPdfData,
+} from '../lib/salarySlipPdf';
 import type {
   AuditLog,
+  EmployeeDetail,
   EmployeeListItem,
   GeneratedEmailPreview,
   GeneratedSlip,
   PagedResult,
+  PayrollExistingCheck,
   PayrollSchedule,
 } from '../types/api';
 
@@ -23,6 +31,7 @@ export function PayrollPage() {
   const { showToast } = useToast();
   const qc = useQueryClient();
   const isSuperAdmin = user?.roleId === 1;
+  const isEmployee = user?.roleId === 3;
   const perm = getPermission('hr.payroll');
 
   const now = new Date();
@@ -37,12 +46,95 @@ export function PayrollPage() {
   const [historyEmployeeId, setHistoryEmployeeId] = useState<string>('');
   const [slipPreview, setSlipPreview] = useState<GeneratedSlip | null>(null);
   const [emailPreview, setEmailPreview] = useState<GeneratedEmailPreview | null>(null);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const [downloadingExcel, setDownloadingExcel] = useState(false);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [generateSlips, setGenerateSlips] = useState(false);
+  const [generateEmails, setGenerateEmails] = useState(false);
+  const [existingCheck, setExistingCheck] = useState<PayrollExistingCheck | null>(null);
+  const [checkingExisting, setCheckingExisting] = useState(false);
 
-  const { data: schedules, isLoading } = useQuery({
-    queryKey: ['payroll', activeOfficeId, year, month],
+  const buildSlipPdfData = async (row: PayrollSchedule): Promise<SalarySlipPdfData> => {
+    const emp = (await api.get<EmployeeDetail>(isEmployee ? '/employees/me' : `/employees/${row.employeeId}`)).data;
+    return {
+      employeeCode: row.employeeCode,
+      employeeName: row.employeeName,
+      designationName: emp.designationName,
+      employmentStatus: emp.employmentStatus,
+      cnic: row.cnic || emp.cnic,
+      dateOfBirth: emp.dateOfBirth,
+      joiningDate: emp.joiningDate,
+      officeName: row.officeName,
+      payYear: row.payYear,
+      payMonth: row.payMonth,
+      basicSalary: row.basicSalary,
+      allowances: row.allowances,
+      bonus: row.bonus,
+      deductions: row.deductions,
+      netSalary: row.netSalary,
+      bankAccountNumber: emp.bankAccountNumber,
+      slipNumber: row.slipNumber,
+    };
+  };
+
+  const handleDownloadSinglePdf = async (row: PayrollSchedule) => {
+    setDownloadingPdf(true);
+    try {
+      const pdfData = await buildSlipPdfData(row);
+      await downloadSingleSalaryPdf(pdfData);
+    } catch (err) {
+      showToast(getErrorMessage(err), 'error');
+    } finally {
+      setDownloadingPdf(false);
+    }
+  };
+
+  const handleBulkDownloadPdf = async (targetYear: number, targetMonth: number) => {
+    setDownloadingPdf(true);
+    try {
+      const allRows = (await api.get<PayrollSchedule[]>('/payroll', { params: { year: targetYear, month: targetMonth } })).data;
+      if (!allRows.length) return;
+      const items = await Promise.all(allRows.map((r) => buildSlipPdfData(r)));
+      await downloadBulkSalaryPdf(items, targetYear, targetMonth);
+      showToast(`Downloaded PDF with ${items.length} salary statement(s)`);
+    } catch (err) {
+      showToast(getErrorMessage(err), 'error');
+    } finally {
+      setDownloadingPdf(false);
+    }
+  };
+
+  const handleDownloadExcelSlip = async (scheduleId?: number) => {
+    setDownloadingExcel(true);
+    try {
+      const res = await api.get<Blob>('/payroll/export-slip-excel', {
+        params: { year, month, scheduleId },
+        responseType: 'blob',
+      });
+      const url = URL.createObjectURL(res.data);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = scheduleId
+        ? `SalarySlip_${scheduleId}_${year}_${String(month).padStart(2, '0')}.xlsx`
+        : `PPRA_SalarySlips_${year}_${String(month).padStart(2, '0')}.xlsx`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast(scheduleId ? 'Downloaded Excel salary slip' : 'Downloaded bulk Excel salary slips');
+    } catch (err) {
+      showToast(getErrorMessage(err), 'error');
+    } finally {
+      setDownloadingExcel(false);
+    }
+  };
+
+  const { data: pagedSchedules, isLoading } = useQuery({
+    queryKey: ['payroll', activeOfficeId, year, month, page, pageSize],
     queryFn: async () =>
-      (await api.get<PayrollSchedule[]>('/payroll', { params: { year, month } })).data,
+      (await api.get<PagedResult<PayrollSchedule>>('/payroll/paged', { params: { year, month, page, pageSize } })).data,
   });
+
+  const schedules = pagedSchedules?.items;
 
   const { data: historyData, isLoading: historyLoading } = useQuery({
     queryKey: ['payroll-history', activeOfficeId, historyEmployeeId],
@@ -68,7 +160,7 @@ export function PayrollPage() {
   });
 
   const generateMut = useMutation({
-    mutationFn: () =>
+    mutationFn: (opts?: { forceRegenerate?: boolean }) =>
       api.post<PayrollSchedule[]>('/payroll/generate', {
         payYear: year,
         payMonth: month,
@@ -76,15 +168,47 @@ export function PayrollPage() {
         employeeId: scope === 'Specific' ? Number(employeeId) : null,
         bonus: Math.max(0, Number(bonus) || 0),
         deductions: Math.max(0, Number(deductions) || 0),
+        forceRegenerate: opts?.forceRegenerate ?? false,
+        generateSlips,
+        generateEmails,
       }),
     onSuccess: (res) => {
       qc.invalidateQueries({ queryKey: ['payroll'] });
       qc.invalidateQueries({ queryKey: ['payroll-history'] });
       qc.invalidateQueries({ queryKey: ['payroll-logs'] });
+      setExistingCheck(null);
       showToast(`Monthly schedule ready (${res.data.length} employee record(s))`);
     },
     onError: (e) => showToast(getErrorMessage(e), 'error'),
   });
+
+  const handleGenerateSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (scope === 'Specific' && !employeeId) {
+      showToast('Please select an employee', 'error');
+      return;
+    }
+    setCheckingExisting(true);
+    try {
+      const res = await api.get<PayrollExistingCheck>('/payroll/check-existing', {
+        params: {
+          year,
+          month,
+          scope,
+          employeeId: scope === 'Specific' ? Number(employeeId) : undefined,
+        },
+      });
+      if (res.data.hasExisting) {
+        setExistingCheck(res.data);
+      } else {
+        generateMut.mutate({ forceRegenerate: false });
+      }
+    } catch (err) {
+      showToast(getErrorMessage(err), 'error');
+    } finally {
+      setCheckingExisting(false);
+    }
+  };
 
   const slipMut = useMutation({
     mutationFn: (id: number) => api.post<GeneratedSlip>(`/payroll/${id}/generate-slip`),
@@ -128,7 +252,7 @@ export function PayrollPage() {
     onError: (e) => showToast(getErrorMessage(e), 'error'),
   });
 
-  const totalCount = schedules?.length ?? 0;
+  const totalCount = pagedSchedules?.totalCount ?? 0;
   const totalNetPay = schedules?.reduce((s, x) => s + x.netSalary, 0) ?? 0;
   const slipsDone = schedules?.filter((x) => x.slipGenerated).length ?? 0;
   const emailsDone = schedules?.filter((x) => x.emailGenerated).length ?? 0;
@@ -143,22 +267,42 @@ export function PayrollPage() {
           </p>
         </div>
 
-        {isSuperAdmin && totalCount > 0 && activeTab === 'schedule' && (
-          <div className="flex items-center gap-2">
+        {totalCount > 0 && activeTab === 'schedule' && !isEmployee && (
+          <div className="flex flex-wrap items-center gap-2">
             <button
-              onClick={() => bulkSlipsMut.mutate()}
-              disabled={bulkSlipsMut.isPending}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50"
+              onClick={() => handleBulkDownloadPdf(year, month)}
+              disabled={downloadingPdf}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#01411C] bg-emerald-50 border border-[#006837]/30 rounded-lg hover:bg-emerald-100 disabled:opacity-50"
             >
-              <FileText className="h-3.5 w-3.5" /> Bulk Generate Slips
+              <Download className="h-3.5 w-3.5" />
+              {downloadingPdf ? 'Preparing PDF...' : 'Bulk Download PDF'}
             </button>
             <button
-              onClick={() => bulkEmailsMut.mutate()}
-              disabled={bulkEmailsMut.isPending}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800"
+              onClick={() => handleDownloadExcelSlip()}
+              disabled={downloadingExcel}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-300 rounded-lg hover:bg-emerald-100 disabled:opacity-50"
             >
-              <Mail className="h-3.5 w-3.5" /> Bulk Generate Emails
+              <FileSpreadsheet className="h-3.5 w-3.5" />
+              {downloadingExcel ? 'Preparing Excel...' : 'Bulk Excel Slips'}
             </button>
+            {isSuperAdmin && (
+              <>
+                <button
+                  onClick={() => bulkSlipsMut.mutate()}
+                  disabled={bulkSlipsMut.isPending}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50"
+                >
+                  <FileText className="h-3.5 w-3.5" /> Bulk Generate Slips
+                </button>
+                <button
+                  onClick={() => bulkEmailsMut.mutate()}
+                  disabled={bulkEmailsMut.isPending}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-white bg-[#006837] rounded-lg hover:bg-[#01411C]"
+                >
+                  <Mail className="h-3.5 w-3.5" /> Bulk Generate Emails
+                </button>
+              </>
+            )}
           </div>
         )}
       </div>
@@ -166,10 +310,10 @@ export function PayrollPage() {
       {/* Tabs */}
       <div className="flex gap-1 border-b border-slate-200">
         {([
-          { id: 'schedule', label: 'Monthly Schedule' },
-          { id: 'history', label: 'Payroll History' },
-          { id: 'logs', label: 'Payroll & Email Logs' },
-        ] as const).map((t) => (
+          { id: 'schedule' as const, label: 'Monthly Schedule' },
+          { id: 'history' as const, label: 'Payroll History' },
+          ...(!isEmployee ? [{ id: 'logs' as const, label: 'Payroll & Email Logs' }] : []),
+        ]).map((t) => (
           <button
             key={t.id}
             type="button"
@@ -287,7 +431,7 @@ export function PayrollPage() {
             <thead className="bg-slate-50 border-b border-slate-200 font-medium text-slate-500">
               <tr>
                 <th className="px-4 py-3">Timestamp (UTC)</th>
-                <th className="px-4 py-3">Actor</th>
+                <th className="px-4 py-3">Requested By</th>
                 <th className="px-4 py-3">Action</th>
                 <th className="px-4 py-3">Schedule ID</th>
                 <th className="px-4 py-3">Details</th>
@@ -308,7 +452,12 @@ export function PayrollPage() {
                     <td className="px-4 py-2.5 font-mono text-slate-500">
                       {new Date(l.timestampUtc).toISOString().replace('T', ' ').slice(0, 19)}
                     </td>
-                    <td className="px-4 py-2.5 text-slate-800">{l.userEmail || 'System'}</td>
+                    <td className="px-4 py-2.5 text-slate-800">
+                      <div className="font-medium text-slate-900">{l.userFullName || l.userEmail || 'System'}</div>
+                      {l.userFullName && l.userEmail && (
+                        <div className="text-[11px] text-slate-500 font-mono">{l.userEmail}</div>
+                      )}
+                    </td>
                     <td className="px-4 py-2.5">
                       <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-medium">{l.action}</span>
                     </td>
@@ -351,14 +500,7 @@ export function PayrollPage() {
 
       {/* Period & Schedule Generator */}
       <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (scope === 'Specific' && !employeeId) {
-            showToast('Please select an employee', 'error');
-            return;
-          }
-          generateMut.mutate();
-        }}
+        onSubmit={handleGenerateSubmit}
         className="bg-white border border-slate-200 rounded-xl p-4 flex flex-wrap gap-3 items-end"
       >
         <div>
@@ -442,13 +584,34 @@ export function PayrollPage() {
               />
             </div>
 
+            <div className="flex items-center gap-3 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs">
+              <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={generateSlips}
+                  onChange={(e) => setGenerateSlips(e.target.checked)}
+                  className="rounded border-slate-300 text-[#006837] focus:ring-[#006837]"
+                />
+                <span className="font-medium text-slate-700">With Salary Slip</span>
+              </label>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={generateEmails}
+                  onChange={(e) => setGenerateEmails(e.target.checked)}
+                  className="rounded border-slate-300 text-[#006837] focus:ring-[#006837]"
+                />
+                <span className="font-medium text-slate-700">With Email</span>
+              </label>
+            </div>
+
             <button
               type="submit"
-              disabled={generateMut.isPending}
+              disabled={generateMut.isPending || checkingExisting}
               className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-50"
             >
               <Play className="h-3.5 w-3.5" />
-              {generateMut.isPending ? 'Generating...' : 'Generate Schedule'}
+              {checkingExisting ? 'Checking...' : generateMut.isPending ? 'Generating...' : 'Generate Schedule'}
             </button>
           </>
         )}
@@ -467,7 +630,7 @@ export function PayrollPage() {
                 <th className="px-4 py-3 text-right">Net Pay</th>
                 <th className="px-4 py-3">Slip Status</th>
                 <th className="px-4 py-3">Email Status</th>
-                {isSuperAdmin && <th className="px-4 py-3 text-right">SuperAdmin Actions</th>}
+                <th className="px-4 py-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -532,32 +695,62 @@ export function PayrollPage() {
                         </span>
                       )}
                     </td>
-                    {isSuperAdmin && (
-                      <td className="px-4 py-3 text-right">
-                        <div className="inline-flex items-center gap-1.5">
-                          <button
-                            onClick={() => slipMut.mutate(row.payrollScheduleId)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50"
-                          >
-                            <FileText className="h-3.5 w-3.5" />
-                            {row.slipGenerated ? 'View Slip' : 'Gen Slip'}
-                          </button>
-                          <button
-                            onClick={() => emailMut.mutate(row.payrollScheduleId)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50"
-                          >
-                            <Mail className="h-3.5 w-3.5" />
-                            {row.emailGenerated ? 'View Email' : 'Gen Email'}
-                          </button>
-                        </div>
-                      </td>
-                    )}
+                    <td className="px-4 py-3 text-right">
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          onClick={() => handleDownloadSinglePdf(row)}
+                          disabled={downloadingPdf}
+                          title="Download Salary Statement PDF"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-[#01411C] bg-emerald-50 border border-[#006837]/30 rounded-md hover:bg-emerald-100"
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                          PDF
+                        </button>
+                        <button
+                          onClick={() => handleDownloadExcelSlip(row.payrollScheduleId)}
+                          disabled={downloadingExcel}
+                          title="Download Salary Slip Excel"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-300 rounded-md hover:bg-emerald-100"
+                        >
+                          <FileSpreadsheet className="h-3.5 w-3.5" />
+                          Excel
+                        </button>
+                        {isSuperAdmin && (
+                          <>
+                            <button
+                              onClick={() => slipMut.mutate(row.payrollScheduleId)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50"
+                            >
+                              <FileText className="h-3.5 w-3.5" />
+                              {row.slipGenerated ? 'View Slip' : 'Gen Slip'}
+                            </button>
+                            <button
+                              onClick={() => emailMut.mutate(row.payrollScheduleId)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50"
+                            >
+                              <Mail className="h-3.5 w-3.5" />
+                              {row.emailGenerated ? 'View Email' : 'Gen Email'}
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </td>
                   </tr>
                 ))
               )}
             </tbody>
           </table>
         </div>
+        <PaginationBar
+          page={page}
+          pageSize={pageSize}
+          totalCount={totalCount}
+          onPageChange={setPage}
+          onPageSizeChange={(sz) => {
+            setPageSize(sz);
+            setPage(1);
+          }}
+        />
       </div>
       </>
       )}
@@ -567,11 +760,18 @@ export function PayrollPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/30 p-4">
           <div className="w-full max-w-lg bg-white border border-slate-200 rounded-xl p-6 space-y-4 shadow-lg">
             <div className="flex items-start justify-between border-b border-slate-200 pb-3">
-              <div>
-                <h2 className="text-base font-semibold text-slate-900">Salary Slip — {slipPreview.slipNumber}</h2>
-                <p className="text-xs text-slate-500">
-                  {slipPreview.officeName} · {MONTHS[slipPreview.payMonth - 1]} {slipPreview.payYear}
-                </p>
+              <div className="flex items-center gap-3">
+                <img
+                  src="/images/ppra-logo.png"
+                  alt="PPRA Logo"
+                  className="h-12 w-12 object-contain rounded-md bg-white p-0.5 border border-slate-200 shrink-0"
+                />
+                <div>
+                  <h2 className="text-base font-semibold text-slate-900">Salary Slip — {slipPreview.slipNumber}</h2>
+                  <p className="text-xs text-slate-500">
+                    {slipPreview.officeName} · {MONTHS[slipPreview.payMonth - 1]} {slipPreview.payYear}
+                  </p>
+                </div>
               </div>
               <button onClick={() => setSlipPreview(null)} className="text-slate-400 hover:text-slate-700">
                 <X className="h-5 w-5" />
@@ -599,8 +799,17 @@ export function PayrollPage() {
             </dl>
             <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
               <button
+                onClick={() => {
+                  const matched = schedules?.find((s) => s.payrollScheduleId === slipPreview.payrollScheduleId);
+                  if (matched) handleDownloadSinglePdf(matched);
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[#01411C] bg-emerald-50 border border-[#006837]/30 rounded-lg hover:bg-emerald-100"
+              >
+                <Download className="h-3.5 w-3.5" /> Download PDF
+              </button>
+              <button
                 onClick={() => window.print()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-[#006837] rounded-lg hover:bg-[#01411C]"
               >
                 <Printer className="h-3.5 w-3.5" /> Print Slip
               </button>
@@ -623,9 +832,143 @@ export function PayrollPage() {
               </button>
             </div>
             <div className="text-xs font-medium text-slate-800">Subject: {emailPreview.subject}</div>
+            {emailPreview.attachmentFileName && (
+              <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-xs">
+                <span className="font-mono text-[#01411C] truncate">
+                  PDF Attachment: {emailPreview.attachmentFileName}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const matched = schedules?.find((s) => s.payrollScheduleId === emailPreview.payrollScheduleId);
+                    if (matched) handleDownloadSinglePdf(matched);
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 font-medium text-white bg-[#006837] rounded hover:bg-[#01411C] shrink-0"
+                >
+                  <Download className="h-3 w-3" /> Download PDF
+                </button>
+              </div>
+            )}
             <pre className="bg-slate-50 border border-slate-200 rounded-lg p-3 text-xs text-slate-700 whitespace-pre-wrap font-sans">
               {emailPreview.body}
             </pre>
+          </div>
+        </div>
+      )}
+
+      {/* Existing Schedule Confirmation Modal */}
+      {existingCheck && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+          <div className="w-full max-w-xl bg-white border border-slate-200 rounded-xl p-6 space-y-4 shadow-xl">
+            <div className="flex items-start justify-between border-b border-slate-200 pb-3">
+              <div>
+                <h2 className="text-base font-semibold text-slate-900">
+                  Schedule Already Created — {MONTHS[month - 1]} {year}
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  A payroll schedule already exists for {existingCheck.existingCount} employee(s). Do you want to generate again?
+                </p>
+              </div>
+              <button onClick={() => setExistingCheck(null)} className="text-slate-400 hover:text-slate-700">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 bg-amber-50 border border-amber-200 rounded-lg p-3 text-xs">
+              <div>
+                <div className="text-amber-700">Created / Updated By</div>
+                <div className="font-semibold text-slate-900 mt-0.5">{existingCheck.createdByName || 'System / Admin'}</div>
+              </div>
+              <div>
+                <div className="text-amber-700">Last Generated (UTC)</div>
+                <div className="font-mono text-slate-900 mt-0.5">
+                  {existingCheck.lastCreatedAtUtc
+                    ? new Date(existingCheck.lastCreatedAtUtc).toISOString().replace('T', ' ').slice(0, 19)
+                    : '—'}
+                </div>
+              </div>
+              <div>
+                <div className="text-amber-700">Existing / Missing</div>
+                <div className="font-medium text-slate-900 mt-0.5">
+                  {existingCheck.existingCount} existing · {existingCheck.missingCount} missing
+                </div>
+              </div>
+              <div>
+                <div className="text-amber-700">Slips / Emails Status</div>
+                <div className="font-medium text-slate-900 mt-0.5">
+                  {existingCheck.slipsGeneratedCount} slips · {existingCheck.emailsGeneratedCount} emails
+                </div>
+              </div>
+            </div>
+
+            <div className="max-h-44 overflow-y-auto border border-slate-200 rounded-lg divide-y divide-slate-100 text-xs">
+              {existingCheck.existingItems.map((item) => (
+                <div key={item.employeeId} className="px-3 py-2 flex items-center justify-between gap-2">
+                  <div>
+                    <span className="font-mono text-slate-500 mr-2">{item.employeeCode}</span>
+                    <span className="font-medium text-slate-900">{item.employeeName}</span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] border ${item.slipGenerated ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-50 text-slate-500 border-slate-200'}`}>
+                      {item.slipGenerated ? 'Slip Ready' : 'No Slip'}
+                    </span>
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] border ${item.emailGenerated ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-50 text-slate-500 border-slate-200'}`}>
+                      {item.emailGenerated ? 'Email Ready' : 'No Email'}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-4 px-3 py-2.5 rounded-lg bg-slate-50 border border-slate-200 text-xs">
+              <span className="font-medium text-slate-700">Options:</span>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={generateSlips}
+                  onChange={(e) => setGenerateSlips(e.target.checked)}
+                  className="rounded border-slate-300 text-[#006837]"
+                />
+                <span>Generate with Salary Slip</span>
+              </label>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={generateEmails}
+                  onChange={(e) => setGenerateEmails(e.target.checked)}
+                  className="rounded border-slate-300 text-[#006837]"
+                />
+                <span>Generate with Email</span>
+              </label>
+            </div>
+
+            <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-slate-200">
+              <button
+                type="button"
+                onClick={() => setExistingCheck(null)}
+                className="px-3.5 py-2 text-xs font-medium text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              {existingCheck.missingCount > 0 && (
+                <button
+                  type="button"
+                  disabled={generateMut.isPending}
+                  onClick={() => generateMut.mutate({ forceRegenerate: false })}
+                  className="px-3.5 py-2 text-xs font-medium text-[#01411C] bg-emerald-50 border border-[#006837]/30 rounded-lg hover:bg-emerald-100"
+                >
+                  Generate Only Missing ({existingCheck.missingCount})
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={generateMut.isPending}
+                onClick={() => generateMut.mutate({ forceRegenerate: true })}
+                className="px-4 py-2 text-xs font-medium text-white bg-[#006837] rounded-lg hover:bg-[#01411C] disabled:opacity-50"
+              >
+                {generateMut.isPending ? 'Generating...' : 'Regenerate All'}
+              </button>
+            </div>
           </div>
         </div>
       )}

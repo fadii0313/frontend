@@ -1,14 +1,22 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Download, Eye, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
+import { Download, Eye, FileSpreadsheet, Pencil, Plus, Power, Search, Trash2, Upload, X } from 'lucide-react';
+import { PaginationBar } from '../components/PaginationBar';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { api, getErrorMessage } from '../lib/api';
-import type { Department, EmployeeDetail, EmployeeListItem, PagedResult } from '../types/api';
+import type {
+  Department,
+  EmployeeDetail,
+  EmployeeExcelImportResult,
+  EmployeeListItem,
+  PagedResult,
+} from '../types/api';
 
 export function EmployeesPage() {
-  const { activeOfficeId, getPermission } = useAuth();
+  const { user, activeOfficeId, getPermission } = useAuth();
+  const isSuperAdmin = user?.roleId === 1;
   const { showToast } = useToast();
   const qc = useQueryClient();
 
@@ -17,16 +25,20 @@ export function EmployeesPage() {
   const [departmentId, setDepartmentId] = useState<string>('');
   const [status, setStatus] = useState<string>('');
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [showImportModal, setShowImportModal] = useState(false);
+  const [importingExcel, setImportingExcel] = useState(false);
+  const [importResult, setImportResult] = useState<EmployeeExcelImportResult | null>(null);
 
   const { data, isLoading } = useQuery({
-    queryKey: ['employees', activeOfficeId, page, search, departmentId, status],
+    queryKey: ['employees', activeOfficeId, page, pageSize, search, departmentId, status],
     queryFn: async () =>
       (
         await api.get<PagedResult<EmployeeListItem>>('/employees', {
           params: {
             page,
-            pageSize: 15,
+            pageSize,
             search: search || undefined,
             departmentId: departmentId ? Number(departmentId) : undefined,
             status: status || undefined,
@@ -56,6 +68,51 @@ export function EmployeesPage() {
     onError: (err) => showToast(getErrorMessage(err), 'error'),
   });
 
+  const toggleStatusMutation = useMutation({
+    mutationFn: async ({ id, nextStatus }: { id: number; nextStatus: string }) => {
+      const { data: emp } = await api.get<EmployeeDetail>(`/employees/${id}`);
+      await api.put(`/employees/${id}`, {
+        fullName: emp.fullName,
+        fatherOrSpouseName: emp.fatherOrSpouseName,
+        cnic: emp.cnic,
+        dateOfBirth: emp.dateOfBirth,
+        gender: emp.gender,
+        maritalStatus: emp.maritalStatus,
+        bloodGroup: emp.bloodGroup,
+        profilePhotoUrl: emp.profilePhotoUrl,
+        personalEmail: emp.personalEmail,
+        officialEmail: emp.officialEmail,
+        phoneNumber: emp.phoneNumber,
+        emergencyContactName: emp.emergencyContactName,
+        emergencyContactPhone: emp.emergencyContactPhone,
+        currentAddress: emp.currentAddress,
+        permanentAddress: emp.permanentAddress,
+        city: emp.city,
+        country: emp.country,
+        departmentId: emp.departmentId,
+        designationId: emp.designationId,
+        reportingManagerId: emp.reportingManagerId,
+        employmentType: emp.employmentType,
+        joiningDate: emp.joiningDate,
+        probationEndDate: emp.probationEndDate,
+        employmentStatus: nextStatus,
+        bankName: emp.bankName,
+        bankBranchCode: emp.bankBranchCode,
+        bankAccountTitle: emp.bankAccountTitle,
+        bankAccountNumber: emp.bankAccountNumber,
+        basicSalary: emp.basicSalary,
+        allowances: emp.allowances,
+        taxStatus: emp.taxStatus,
+        ntn: emp.ntn,
+      });
+    },
+    onSuccess: (_, vars) => {
+      qc.invalidateQueries({ queryKey: ['employees'] });
+      showToast(`Employee set to ${vars.nextStatus}`);
+    },
+    onError: (err) => showToast(getErrorMessage(err), 'error'),
+  });
+
   const handleExport = async () => {
     try {
       const res = await api.get('/employees/export', {
@@ -73,6 +130,42 @@ export function EmployeesPage() {
     }
   };
 
+  const handleDownloadTemplate = async () => {
+    try {
+      const res = await api.get('/employees/import-template', { responseType: 'blob' });
+      const url = URL.createObjectURL(res.data);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'PPRA-Employee-Import-Template.xlsx';
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      showToast(getErrorMessage(err), 'error');
+    }
+  };
+
+  const handleImportExcel = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setImportingExcel(true);
+    setImportResult(null);
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      const res = await api.post<EmployeeExcelImportResult>('/employees/import-excel', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+      setImportResult(res.data);
+      qc.invalidateQueries({ queryKey: ['employees'] });
+      showToast(`Imported ${res.data.importedCount} employee(s)`);
+    } catch (err) {
+      showToast(getErrorMessage(err), 'error');
+    } finally {
+      setImportingExcel(false);
+      e.target.value = '';
+    }
+  };
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -82,7 +175,19 @@ export function EmployeesPage() {
             {data ? `${data.totalCount} total records in current scope` : 'Employee master directory'}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {isSuperAdmin && (
+            <button
+              onClick={() => {
+                setImportResult(null);
+                setShowImportModal(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#01411C] bg-emerald-50 border border-[#006837]/30 rounded-lg hover:bg-emerald-100"
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5" />
+              Import Excel
+            </button>
+          )}
           {perm?.canExport && (
             <button
               onClick={handleExport}
@@ -95,7 +200,7 @@ export function EmployeesPage() {
           {perm?.canCreate && (
             <Link
               to="/employees/new"
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-[#006837] rounded-lg hover:bg-[#01411C]"
             >
               <Plus className="h-3.5 w-3.5" />
               Onboard Employee
@@ -143,6 +248,7 @@ export function EmployeesPage() {
         >
           <option value="">All Statuses</option>
           <option value="Active">Active</option>
+          <option value="Inactive">Inactive</option>
           <option value="Probation">Probation</option>
           <option value="OnLeave">On Leave</option>
           <option value="Resigned">Resigned</option>
@@ -160,6 +266,7 @@ export function EmployeesPage() {
                 <th className="px-4 py-3">CNIC</th>
                 <th className="px-4 py-3">Office / Dept</th>
                 <th className="px-4 py-3">Designation</th>
+                <th className="px-4 py-3 text-right">Gross Salary</th>
                 <th className="px-4 py-3">Status</th>
                 <th className="px-4 py-3 text-right">Actions</th>
               </tr>
@@ -167,13 +274,13 @@ export function EmployeesPage() {
             <tbody className="divide-y divide-slate-100">
               {isLoading ? (
                 <tr>
-                  <td colSpan={7} className="px-4 py-8 text-center text-xs text-slate-500">
+                  <td colSpan={8} className="px-4 py-8 text-center text-xs text-slate-500">
                     Loading employees...
                   </td>
                 </tr>
               ) : !data?.items.length ? (
                 <tr>
-                  <td colSpan={7} className="px-4 py-8 text-center text-xs text-slate-500">
+                  <td colSpan={8} className="px-4 py-8 text-center text-xs text-slate-500">
                     No employees found.
                   </td>
                 </tr>
@@ -191,6 +298,9 @@ export function EmployeesPage() {
                       <div className="text-slate-500">{emp.officeName}</div>
                     </td>
                     <td className="px-4 py-3 text-xs text-slate-700">{emp.designationName}</td>
+                    <td className="px-4 py-3 text-right font-mono text-xs font-semibold text-slate-900">
+                      {emp.grossSalary.toLocaleString()}
+                    </td>
                     <td className="px-4 py-3">
                       <span
                         className={`inline-flex px-2 py-0.5 text-[11px] font-medium rounded-full ${
@@ -212,13 +322,31 @@ export function EmployeesPage() {
                           <Eye className="h-4 w-4" />
                         </button>
                         {perm?.canEdit && (
-                          <Link
-                            to={`/employees/${emp.employeeId}/edit`}
-                            title="Edit"
-                            className="p-1.5 text-slate-500 hover:text-slate-900 rounded hover:bg-slate-100"
-                          >
-                            <Pencil className="h-4 w-4" />
-                          </Link>
+                          <>
+                            <button
+                              onClick={() =>
+                                toggleStatusMutation.mutate({
+                                  id: emp.employeeId,
+                                  nextStatus: emp.employmentStatus === 'Active' ? 'Inactive' : 'Active',
+                                })
+                              }
+                              title={emp.employmentStatus === 'Active' ? 'Set Inactive' : 'Set Active'}
+                              className={`p-1.5 rounded ${
+                                emp.employmentStatus === 'Active'
+                                  ? 'text-emerald-600 hover:bg-amber-50 hover:text-amber-700'
+                                  : 'text-slate-400 hover:bg-emerald-50 hover:text-emerald-700'
+                              }`}
+                            >
+                              <Power className="h-4 w-4" />
+                            </button>
+                            <Link
+                              to={`/employees/${emp.employeeId}/edit`}
+                              title="Edit"
+                              className="p-1.5 text-slate-500 hover:text-slate-900 rounded hover:bg-slate-100"
+                            >
+                              <Pencil className="h-4 w-4" />
+                            </Link>
+                          </>
                         )}
                         {perm?.canDelete && (
                           <button
@@ -242,30 +370,81 @@ export function EmployeesPage() {
           </table>
         </div>
 
-        {data && data.totalPages > 1 && (
-          <div className="px-4 py-3 border-t border-slate-200 flex items-center justify-between text-xs text-slate-600">
-            <span>
-              Page {data.page} of {data.totalPages}
-            </span>
-            <div className="flex gap-2">
-              <button
-                disabled={page <= 1}
-                onClick={() => setPage((p) => p - 1)}
-                className="px-2.5 py-1 border border-slate-200 rounded disabled:opacity-40"
-              >
-                Previous
-              </button>
-              <button
-                disabled={page >= data.totalPages}
-                onClick={() => setPage((p) => p + 1)}
-                className="px-2.5 py-1 border border-slate-200 rounded disabled:opacity-40"
-              >
-                Next
+        <PaginationBar
+          page={page}
+          pageSize={pageSize}
+          totalCount={data?.totalCount ?? 0}
+          onPageChange={setPage}
+          onPageSizeChange={(sz) => {
+            setPageSize(sz);
+            setPage(1);
+          }}
+        />
+      </div>
+
+      {/* SuperAdmin Excel Import Modal */}
+      {showImportModal && isSuperAdmin && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/30 p-4">
+          <div className="w-full max-w-lg bg-white border border-slate-200 rounded-xl p-6 space-y-4 shadow-lg">
+            <div className="flex items-start justify-between border-b border-slate-200 pb-3">
+              <div>
+                <h2 className="text-base font-semibold text-slate-900">Bulk Employee &amp; Salary Import (.xlsx)</h2>
+                <p className="text-xs text-slate-500">SuperAdmin only · Populates Employee Master &amp; Salary List</p>
+              </div>
+              <button onClick={() => setShowImportModal(false)} className="text-slate-400 hover:text-slate-700">
+                <X className="h-5 w-5" />
               </button>
             </div>
+
+            <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5 text-xs text-slate-700 space-y-2">
+              <p>
+                1. Download the sample Excel template (includes 2 ready-to-use example rows with CNIC, Department,
+                Designation, Bank, Basic Salary, and Allowances).
+              </p>
+              <button
+                type="button"
+                onClick={handleDownloadTemplate}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#01411C] bg-white border border-[#006837]/30 rounded-md hover:bg-emerald-50"
+              >
+                <Download className="h-3.5 w-3.5" /> Download Sample .xlsx Template
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              <label className="block text-xs font-medium text-slate-700">2. Upload Completed Excel (.xlsx)</label>
+              <label className="flex flex-col items-center justify-center gap-2 border-2 border-dashed border-slate-300 rounded-xl p-6 cursor-pointer hover:border-[#006837] hover:bg-emerald-50/30 transition-colors">
+                <Upload className="h-6 w-6 text-[#006837]" />
+                <span className="text-xs font-medium text-slate-700">
+                  {importingExcel ? 'Importing Excel rows...' : 'Click to select .xlsx file'}
+                </span>
+                <input
+                  type="file"
+                  accept=".xlsx"
+                  onChange={handleImportExcel}
+                  disabled={importingExcel}
+                  className="hidden"
+                />
+              </label>
+            </div>
+
+            {importResult && (
+              <div className="border border-slate-200 rounded-lg p-3 space-y-2 text-xs">
+                <div className="flex gap-4 font-medium">
+                  <span className="text-emerald-700">Imported: {importResult.importedCount}</span>
+                  <span className="text-amber-700">Skipped: {importResult.skippedCount}</span>
+                </div>
+                {importResult.errors.length > 0 && (
+                  <ul className="max-h-32 overflow-y-auto space-y-1 text-red-600 list-disc pl-4">
+                    {importResult.errors.map((err, i) => (
+                      <li key={i}>{err}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* Slide-over Detail Drawer */}
       {selectedId !== null && detail && (

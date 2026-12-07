@@ -13,6 +13,7 @@ interface AuthContextValue {
   switchOffice: (officeId: number) => Promise<void>;
   refreshOffices: () => Promise<void>;
   refreshPageTree: () => Promise<void>;
+  markPasswordChanged: () => void;
   getPermission: (pageKey: string) => PageTreeNode | undefined;
 }
 
@@ -111,6 +112,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [authorizedPages]
   );
 
+  const markPasswordChanged = useCallback(() => {
+    setUser((prev) => (prev ? { ...prev, mustChangePassword: false } : prev));
+  }, []);
+
   return (
     <AuthContext.Provider
       value={{
@@ -124,6 +129,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         switchOffice,
         refreshOffices: loadOffices,
         refreshPageTree,
+        markPasswordChanged,
         getPermission,
       }}
     >

@@ -17,19 +17,28 @@ export function DashboardPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold text-slate-900">Welcome back, {user?.fullName}</h1>
-        <p className="text-sm text-slate-500 mt-1">
-          Signed in as <span className="font-medium text-slate-700">{user?.roleName}</span> ·{' '}
-          {user?.officeName} ({user?.officeCode})
-        </p>
+      <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3.5">
+          <img
+            src="/images/ppra-logo.webp"
+            alt="PPRA Logo"
+            className="h-12 w-12 object-contain rounded-lg border border-slate-200 p-1 bg-white shrink-0"
+          />
+          <div>
+            <h1 className="text-lg sm:text-xl font-semibold text-slate-900">Welcome, {user?.fullName}</h1>
+            <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+              PPRA HRMS Solution · <span className="font-medium text-[#006837]">{user?.roleName}</span> ·{' '}
+              {user?.officeName} ({user?.officeCode})
+            </p>
+          </div>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div className="bg-white border border-slate-200 rounded-xl p-5">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-slate-500 uppercase tracking-wider">Role Scope</span>
-            <ShieldCheck className="h-4 w-4 text-slate-400" />
+            <ShieldCheck className="h-4 w-4 text-[#006837]" />
           </div>
           <div className="mt-2 text-lg font-semibold text-slate-900">{user?.roleName}</div>
           <p className="text-xs text-slate-500 mt-1">
@@ -43,10 +52,12 @@ export function DashboardPage() {
 
         <div className="bg-white border border-slate-200 rounded-xl p-5">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500 uppercase tracking-wider">Offices</span>
-            <Building2 className="h-4 w-4 text-slate-400" />
+            <span className="text-xs font-medium text-slate-500 uppercase tracking-wider">Active Offices</span>
+            <Building2 className="h-4 w-4 text-[#006837]" />
           </div>
-          <div className="mt-2 text-lg font-semibold text-slate-900">{offices.length}</div>
+          <div className="mt-2 text-lg font-semibold text-slate-900">
+            {offices.filter((o) => o.isActive).length}
+          </div>
           <p className="text-xs text-slate-500 mt-1">
             {user?.roleId === 1 ? 'Switch active office from the top bar.' : 'Assigned office boundary enforced.'}
           </p>
@@ -56,10 +67,10 @@ export function DashboardPage() {
           <div className="bg-white border border-slate-200 rounded-xl p-5">
             <div className="flex items-center justify-between">
               <span className="text-xs font-medium text-slate-500 uppercase tracking-wider">Employees</span>
-              <Users className="h-4 w-4 text-slate-400" />
+              <Users className="h-4 w-4 text-[#006837]" />
             </div>
             <div className="mt-2 text-lg font-semibold text-slate-900">{empData?.totalCount ?? '—'}</div>
-            <Link to="/employees" className="text-xs font-medium text-slate-700 hover:text-slate-900 mt-1 inline-block">
+            <Link to="/employees" className="text-xs font-medium text-[#006837] hover:text-[#01411C] mt-1 inline-block">
               View directory →
             </Link>
           </div>

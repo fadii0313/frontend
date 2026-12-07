@@ -4,10 +4,13 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { ToastProvider } from './context/ToastContext';
 import { AppLayout } from './components/AppLayout';
 import { LoginPage } from './pages/LoginPage';
+import { ChangePasswordPage } from './pages/ChangePasswordPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { EmployeesPage } from './pages/EmployeesPage';
 import { EmployeeFormPage } from './pages/EmployeeFormPage';
 import { MyProfilePage } from './pages/MyProfilePage';
+import { MyPaySlipsPage } from './pages/MyPaySlipsPage';
+import { AttendancePage } from './pages/AttendancePage';
 import { DepartmentsPage, DesignationsPage } from './pages/OrganizationPages';
 import { PayrollPage } from './pages/PayrollPage';
 import {
@@ -27,7 +30,7 @@ const queryClient = new QueryClient({
   },
 });
 
-function ProtectedRoute({ children }: { children: React.ReactNode }) {
+function ProtectedRoute({ children, allowChangePassword = false }: { children: React.ReactNode; allowChangePassword?: boolean }) {
   const { user, isLoading } = useAuth();
   if (isLoading) {
     return (
@@ -37,6 +40,9 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
     );
   }
   if (!user) return <Navigate to="/login" replace />;
+  if (user.mustChangePassword && !allowChangePassword) {
+    return <Navigate to="/change-password" replace />;
+  }
   return <>{children}</>;
 }
 
@@ -66,6 +72,14 @@ export default function App() {
           <BrowserRouter>
             <Routes>
               <Route path="/login" element={<LoginPage />} />
+              <Route
+                path="/change-password"
+                element={
+                  <ProtectedRoute allowChangePassword>
+                    <ChangePasswordPage />
+                  </ProtectedRoute>
+                }
+              />
               <Route
                 path="/"
                 element={
@@ -173,6 +187,22 @@ export default function App() {
                   element={
                     <PermissionRoute pageKey="admin.audit">
                       <AuditLogsPage />
+                    </PermissionRoute>
+                  }
+                />
+                <Route
+                  path="my-payslips"
+                  element={
+                    <PermissionRoute pageKey="self_service.payslips">
+                      <MyPaySlipsPage />
+                    </PermissionRoute>
+                  }
+                />
+                <Route
+                  path="attendance"
+                  element={
+                    <PermissionRoute pageKey="self_service.attendance">
+                      <AttendancePage />
                     </PermissionRoute>
                   }
                 />

@@ -1,8 +1,120 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
+  :root {
+    --ppra-green: #006837;
+    --ppra-dark: #01411c;
+    --ppra-gold: #c59b27;
+    --role-primary: #006837;
+    --role-dark: #01411c;
+    --role-tint: #f0fdf4;
+    --role-hover: #dcfce7;
+    --role-head: #ecfdf5;
+  }
+
+  /* SuperAdmin (Role 1): Royal Indigo & Gold */
+  html[data-role="superadmin"] {
+    --role-primary: #4338ca;
+    --role-dark: #1e1b4b;
+    --role-tint: #eef2ff;
+    --role-hover: #e0e7ff;
+    --role-head: #eef2ff;
+  }
+
+  /* Admin (Role 2): PPRA Emerald Green */
+  html[data-role="admin"] {
+    --role-primary: #006837;
+    --role-dark: #01411c;
+    --role-tint: #f0fdf4;
+    --role-hover: #dcfce7;
+    --role-head: #ecfdf5;
+  }
+
+  /* Employee (Role 3): Ocean Blue / Teal */
+  html[data-role="employee"] {
+    --role-primary: #0369a1;
+    --role-dark: #0c4a6e;
+    --role-tint: #f0f9ff;
+    --role-hover: #e0f2fe;
+    --role-head: #e0f2fe;
+  }
+
   body {
-    @apply bg-slate-50 text-slate-900 antialiased;
+    @apply bg-slate-50 text-slate-900 antialiased transition-colors duration-150;
     font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   }
+
+  html.dark body {
+    @apply bg-slate-950 text-slate-100;
+  }
+}
+
+/* Polished table headers and alternating row highlight across all listing tables */
+table thead tr {
+  background-color: var(--role-head);
+}
+
+html.dark table thead tr {
+  background-color: #1e293b;
+}
+
+table tbody tr:nth-child(even) {
+  background-color: var(--role-tint);
+}
+
+table tbody tr:hover {
+  background-color: var(--role-hover);
+}
+
+html.dark table tbody tr:nth-child(even) {
+  background-color: rgba(30, 41, 59, 0.6);
+}
+
+html.dark table tbody tr:hover {
+  background-color: rgba(51, 65, 85, 0.65);
+}
+
+/* Clean Night (Dark) Theme surface overrides for cards, inputs, tables, and borders */
+html.dark .bg-white {
+  background-color: #0f172a !important;
+}
+
+html.dark .bg-slate-50,
+html.dark .bg-slate-50\/70,
+html.dark .bg-slate-50\/60 {
+  background-color: #1e293b !important;
+}
+
+html.dark .border-slate-200,
+html.dark .border-slate-100 {
+  border-color: #334155 !important;
+}
+
+html.dark .divide-slate-100 > :not(:last-child),
+html.dark .divide-slate-200 > :not(:last-child) {
+  border-color: #334155 !important;
+}
+
+html.dark .text-slate-900,
+html.dark .text-slate-800 {
+  color: #f1f5f9 !important;
+}
+
+html.dark .text-slate-700,
+html.dark .text-slate-600 {
+  color: #cbd5e1 !important;
+}
+
+html.dark .text-slate-500,
+html.dark .text-slate-400 {
+  color: #94a3b8 !important;
+}
+
+html.dark input:not([type='checkbox']):not([type='radio']),
+html.dark select,
+html.dark textarea {
+  background-color: #1e293b !important;
+  color: #f1f5f9 !important;
+  border-color: #475569 !important;
 }
