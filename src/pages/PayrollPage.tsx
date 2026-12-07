@@ -50,6 +50,10 @@ export function PayrollPage() {
   const [downloadingExcel, setDownloadingExcel] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+  const [historyPage, setHistoryPage] = useState(1);
+  const [historyPageSize, setHistoryPageSize] = useState(10);
+  const [logsPage, setLogsPage] = useState(1);
+  const [logsPageSize, setLogsPageSize] = useState(10);
   const [generateSlips, setGenerateSlips] = useState(false);
   const [generateEmails, setGenerateEmails] = useState(false);
   const [existingCheck, setExistingCheck] = useState<PayrollExistingCheck | null>(null);
@@ -137,19 +141,28 @@ export function PayrollPage() {
   const schedules = pagedSchedules?.items;
 
   const { data: historyData, isLoading: historyLoading } = useQuery({
-    queryKey: ['payroll-history', activeOfficeId, historyEmployeeId],
+    queryKey: ['payroll-history', activeOfficeId, historyEmployeeId, historyPage, historyPageSize],
     queryFn: async () =>
       (
-        await api.get<PayrollSchedule[]>('/payroll/history', {
-          params: { employeeId: historyEmployeeId ? Number(historyEmployeeId) : undefined },
+        await api.get<PagedResult<PayrollSchedule>>('/payroll/history', {
+          params: {
+            employeeId: historyEmployeeId ? Number(historyEmployeeId) : undefined,
+            page: historyPage,
+            pageSize: historyPageSize,
+          },
         })
       ).data,
     enabled: activeTab === 'history',
   });
 
   const { data: logsData, isLoading: logsLoading } = useQuery({
-    queryKey: ['payroll-logs', activeOfficeId],
-    queryFn: async () => (await api.get<AuditLog[]>('/payroll/logs')).data,
+    queryKey: ['payroll-logs', activeOfficeId, logsPage, logsPageSize],
+    queryFn: async () =>
+      (
+        await api.get<PagedResult<AuditLog>>('/payroll/logs', {
+          params: { page: logsPage, pageSize: logsPageSize },
+        })
+      ).data,
     enabled: activeTab === 'logs',
   });
 
@@ -335,7 +348,10 @@ export function PayrollPage() {
             <label className="text-xs font-medium text-slate-700">Filter by Employee:</label>
             <select
               value={historyEmployeeId}
-              onChange={(e) => setHistoryEmployeeId(e.target.value)}
+              onChange={(e) => {
+                setHistoryEmployeeId(e.target.value);
+                setHistoryPage(1);
+              }}
               className="text-sm border border-slate-200 rounded-lg px-3 py-1.5 bg-white"
             >
               <option value="">All Employees</option>
@@ -365,12 +381,12 @@ export function PayrollPage() {
                   <tr>
                     <td colSpan={7} className="px-4 py-8 text-center text-xs text-slate-500">Loading history...</td>
                   </tr>
-                ) : !historyData?.length ? (
+                ) : !historyData?.items.length ? (
                   <tr>
                     <td colSpan={7} className="px-4 py-8 text-center text-xs text-slate-500">No payroll history found.</td>
                   </tr>
                 ) : (
-                  historyData.map((h) => (
+                  historyData.items.map((h) => (
                     <tr key={h.payrollScheduleId} className="hover:bg-slate-50/70">
                       <td className="px-4 py-3 text-xs font-medium text-slate-800">
                         {MONTHS[h.payMonth - 1]} {h.payYear}
@@ -421,6 +437,16 @@ export function PayrollPage() {
                 )}
               </tbody>
             </table>
+            <PaginationBar
+              page={historyPage}
+              pageSize={historyPageSize}
+              totalCount={historyData?.totalCount ?? 0}
+              onPageChange={setHistoryPage}
+              onPageSizeChange={(sz) => {
+                setHistoryPageSize(sz);
+                setHistoryPage(1);
+              }}
+            />
           </div>
         </div>
       )}
@@ -442,12 +468,12 @@ export function PayrollPage() {
                 <tr>
                   <td colSpan={5} className="px-4 py-8 text-center text-slate-500">Loading payroll logs...</td>
                 </tr>
-              ) : !logsData?.length ? (
+              ) : !logsData?.items.length ? (
                 <tr>
                   <td colSpan={5} className="px-4 py-8 text-center text-slate-500">No payroll or email logs recorded yet.</td>
                 </tr>
               ) : (
-                logsData.map((l) => (
+                logsData.items.map((l) => (
                   <tr key={l.auditLogId}>
                     <td className="px-4 py-2.5 font-mono text-slate-500">
                       {new Date(l.timestampUtc).toISOString().replace('T', ' ').slice(0, 19)}
@@ -468,6 +494,16 @@ export function PayrollPage() {
               )}
             </tbody>
           </table>
+          <PaginationBar
+            page={logsPage}
+            pageSize={logsPageSize}
+            totalCount={logsData?.totalCount ?? 0}
+            onPageChange={setLogsPage}
+            onPageSizeChange={(sz) => {
+              setLogsPageSize(sz);
+              setLogsPage(1);
+            }}
+          />
         </div>
       )}
 
